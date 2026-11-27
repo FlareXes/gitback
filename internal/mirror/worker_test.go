@@ -5,9 +5,13 @@ package mirror
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/state"
 )
 
 // TestWorker_cancelledError_setsCancelledCause: a syncFn returning
@@ -54,5 +58,61 @@ func TestBuildAsset_success_marksHealthyWithNoCause(t *testing.T) {
 	}
 	if got.Error != "" {
 		t.Errorf("Error = %q, want empty on success", got.Error)
+	}
+}
+
+func TestBuildAsset_diskFullIsFailureNotInterruption(t *testing.T) {
+	a := buildAsset("org/repo", fmt.Errorf("clone: %w", syscall.ENOSPC))
+
+	if a.LastSuccess || a.Cause != logging.CauseDiskFull {
+		t.Errorf("got %+v, want failed asset with cause disk_full", a)
+	}
+}
+
+// Each inventory entry must be synced exactly once. A worker that ran
+// syncFn a second time while building the result would double every
+// clone/fetch and record the outcome of the second attempt only.
+func TestWorker_syncsEachJobExactlyOnce(t *testing.T) {
+
+	e := &Engine{}
+
+	var calls int
+	syncFn := func(context.Context, string) error { calls++; return nil }
+
+	jobs := make(chan string, 1)
+	results := make(chan state.Asset, 1)
+	jobs <- "https://github.com/owner/repo.git"
+	close(jobs)
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	e.worker(context.Background(), syncFn, jobs, results, &wg)
+
+	if calls != 1 {
+		t.Errorf("syncFn ran %d times, want 1", calls)
+	}
+}
+
+// The first disk-full result must stop the whole run, because every
+// other worker is about to hit the same wall.
+func TestWorker_diskFullAbortsRun(t *testing.T) {
+
+	var cause error
+	e := &Engine{abort: func(err error) { cause = err }}
+
+	full := fmt.Errorf("clone: %w", syscall.ENOSPC)
+	syncFn := func(context.Context, string) error { return full }
+
+	jobs := make(chan string, 1)
+	results := make(chan state.Asset, 1)
+	jobs <- "https://github.com/owner/repo.git"
+	close(jobs)
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	e.worker(context.Background(), syncFn, jobs, results, &wg)
+
+	if !errors.Is(cause, syscall.ENOSPC) {
+		t.Errorf("abort cause = %v, want the disk-full error", cause)
 	}
 }

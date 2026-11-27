@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 )
 
@@ -40,6 +41,13 @@ func (e *Engine) runGit(ctx context.Context, repo string, env []string, args ...
 		// attempting another doomed subprocess spawn.
 		if ctx.Err() != nil {
 			return lastOutput, ctx.Err()
+		}
+
+		// A full disk is not transient: retrying only burns 15s of
+		// backoff per repo and hits the same wall. Fail fast and let
+		// the caller stop the run.
+		if derr := filesystem.ExecDiskFull(err, output, e.cfg.Storage.MirrorRoot); filesystem.IsDiskFull(derr) {
+			return lastOutput, derr
 		}
 
 		if attempt == retryAttempts {

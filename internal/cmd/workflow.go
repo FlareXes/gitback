@@ -128,8 +128,7 @@ func executeDiscover(ctx context.Context, rt *Runtime) error {
 			return err
 		}
 
-		logger.Emit(logging.Events.GitHub.DiscoveryFailed, logging.WithError(err))
-		return fmt.Errorf("repository discovery failed: %w", err)
+		return fmt.Errorf("repository discovery failed: %w", rt.fail(logging.Events.GitHub.DiscoveryFailed, err))
 	}
 
 	return nil
@@ -152,8 +151,7 @@ func executeSync(ctx context.Context, rt *Runtime) error {
 			return err
 		}
 
-		logger.Emit(logging.Events.Sync.Failed, logging.WithError(err))
-		return err
+		return rt.fail(logging.Events.Sync.Failed, err)
 	}
 
 	logger.Emit(logging.Events.Sync.Completed)
@@ -176,8 +174,7 @@ func executeSnapshot(ctx context.Context, rt *Runtime, force bool) error {
 			return err
 		}
 
-		logger.Emit(logging.Events.Snapshot.Failed, logging.WithError(err))
-		return err
+		return rt.fail(logging.Events.Snapshot.Failed, err)
 	}
 
 	logger.Emit(logging.Events.Snapshot.Completed)

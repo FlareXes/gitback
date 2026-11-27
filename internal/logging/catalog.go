@@ -141,6 +141,11 @@ type LogRetentionEvents struct {
 	UnrecognizedFile EventDef
 }
 
+type FilesystemEvents struct {
+	DirectoryRecreated EventDef
+	DiskFull           EventDef
+}
+
 type EventCatalog struct {
 	Config       ConfigEvents
 	GitHub       GitHubEvents
@@ -152,6 +157,7 @@ type EventCatalog struct {
 	Health       HealthEvents
 	Doctor       DoctorEvents
 	LogRetention LogRetentionEvents
+	Filesystem   FilesystemEvents
 }
 
 var Events = EventCatalog{
@@ -642,6 +648,23 @@ var Events = EventCatalog{
 			Level:       Warn,
 			Message:     "Found a file matching gitback's log naming pattern with an unparseable date",
 			Remediation: "Manually inspect the file; remove it if it is not a genuine gitback log file.",
+		},
+	},
+
+	Filesystem: FilesystemEvents{
+		DirectoryRecreated: EventDef{
+			Component:   ComponentFilesystem,
+			Code:        "directory_recreated",
+			Level:       Warn,
+			Message:     "A required directory was missing and has been recreated",
+			Remediation: "No action needed; investigate why the directory was removed if this recurs.",
+		},
+		DiskFull: EventDef{
+			Component:   ComponentFilesystem,
+			Code:        "disk_full",
+			Level:       Error,
+			Message:     "No space left on device",
+			Remediation: "Free space on the affected volume (see details.volumes_free_bytes), or point storage.mirror_root / snapshot.output_directory at a larger volume, then re-run. Previous state files were left untouched.",
 		},
 	},
 }

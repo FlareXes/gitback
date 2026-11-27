@@ -45,6 +45,7 @@ func (e *Engine) syncGists(ctx context.Context) ([]state.Asset, error) {
 
 	go func() {
 		dispatchErr <- e.dispatchGistJobs(
+			ctx,
 			jobs,
 		)
 	}()
@@ -75,7 +76,7 @@ func (e *Engine) syncGists(ctx context.Context) ([]state.Asset, error) {
 // rule as dispatchRepositoryJobs: a missing inventory file just means
 // discovery hasn't run yet, but any other read failure must propagate
 // rather than being silently treated as "zero gists to sync".
-func (e *Engine) dispatchGistJobs(jobs chan<- string) error {
+func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- string) error {
 
 	defer close(jobs)
 
@@ -128,6 +129,14 @@ func (e *Engine) dispatchGistJobs(jobs chan<- string) error {
 	}
 
 	for _, gist := range gists {
+
+		// Same guard as dispatchRepositoryJobs: once the run is
+		// cancelled (Ctrl+C or a disk-full abort), stop feeding jobs
+		// instead of flushing the rest of the inventory through workers
+		// that fail instantly.
+		if ctx.Err() != nil {
+			break
+		}
 
 		fmt.Printf("[GIST] %s\n", assetName(gist))
 

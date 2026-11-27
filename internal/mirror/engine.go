@@ -4,9 +4,11 @@ package mirror
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
@@ -17,6 +19,10 @@ type Engine struct {
 	layout runtime.Layout
 	logger *logging.Logger
 	token  string
+
+	// abort stops the whole run with a cause. Set by Sync; nil when a
+	// worker is exercised directly in a test.
+	abort context.CancelCauseFunc
 }
 
 func New(cfg *config.Config, layout runtime.Layout, logger *logging.Logger) *Engine {
@@ -31,7 +37,15 @@ func New(cfg *config.Config, layout runtime.Layout, logger *logging.Logger) *Eng
 	}
 }
 
-func (e *Engine) Sync(ctx context.Context) error {
+func (e *Engine) Sync(parent context.Context) error {
+
+	// One full disk fails every worker the same way, so the first
+	// worker to see it stops the run instead of letting N repos each
+	// fail (and retry) separately. The others are then reported as
+	// interrupted, exactly like Ctrl+C.
+	ctx, abort := context.WithCancelCause(parent)
+	defer abort(nil)
+	e.abort = abort
 
 	syncStartedAt := time.Now()
 
@@ -79,6 +93,12 @@ func (e *Engine) Sync(ctx context.Context) error {
 	}
 
 	e.logSyncSummary(syncStartedAt, repositories, gists)
+
+	// A disk-full abort is a failure, not an interruption: keep it
+	// visible instead of letting it read as a plain cancellation.
+	if cause := context.Cause(ctx); filesystem.IsDiskFull(cause) {
+		return fmt.Errorf("sync stopped: %w", cause)
+	}
 
 	// Surface cancellation after state is persisted, so the caller can
 	// log this as an interruption, not a failure, without losing progress.

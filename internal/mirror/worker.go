@@ -6,6 +6,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/state"
 )
@@ -31,13 +32,16 @@ func buildAsset(name string, err error) state.Asset {
 		}
 	}
 
-	// isCancelled checks the specific error returned, not ctx.Err() at
-	// some later point in time — see mirror.go's isCancelled doc
-	// comment. A genuine failure on one repo must never be
-	// misclassified just because some other repo's cancellation
-	// happened to flip a shared context around the same moment.
+	// Classified from the specific error returned, not ctx.Err() at some
+	// later point — see mirror.go's isCancelled doc comment. A genuine
+	// failure on one repo must never be misclassified just because
+	// another repo's cancellation flipped the shared context at the same
+	// moment. Disk-full is checked first: it is a real failure.
 	cause := logging.Cause("")
-	if isCancelled(err) {
+	switch {
+	case filesystem.IsDiskFull(err):
+		cause = logging.CauseDiskFull
+	case isCancelled(err):
 		cause = logging.CauseCancelled
 	}
 
@@ -61,7 +65,14 @@ func (e *Engine) worker(
 
 	for asset := range jobs {
 
-		results <- buildAsset(assetName(asset), syncFn(ctx, asset))
+		err := syncFn(ctx, asset)
+
+		// First disk-full wins; later calls are no-ops.
+		if filesystem.IsDiskFull(err) && e.abort != nil {
+			e.abort(err)
+		}
+
+		results <- buildAsset(assetName(asset), err)
 	}
 }
 

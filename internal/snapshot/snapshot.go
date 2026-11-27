@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
@@ -96,6 +97,19 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		return errMsg
 	}
 
+	// Everything written from here on is partial until the checksum is
+	// done. Registered before the first byte is written so a failure in
+	// ANY step (tar, zstd, checksum, Ctrl+C) leaves nothing behind. This
+	// matters most when the disk is full.
+	completed := false
+	defer func() {
+		_ = os.Remove(tarFile) // intermediate, always removed
+		if !completed {
+			_ = os.Remove(archiveFile)
+			_ = os.Remove(checksumFile)
+		}
+	}()
+
 	// Create tar archive.
 	e.logger.Emit(logging.Events.Snapshot.ArchiveStarted)
 
@@ -110,9 +124,6 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		logging.WithDetails(map[string]any{
 			"archive": tarFile,
 		}))
-
-	// Always cleanup temporary tar file.
-	defer os.Remove(tarFile)
 
 	// Compress archive.
 	e.logger.Emit(logging.Events.Snapshot.CompressionStarted)
@@ -145,6 +156,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 			"checksum": checksumFile,
 		}),
 	)
+
+	completed = true
 
 	// Apply retention policy.
 	fmt.Println("[5/5] Applying retention policy")
@@ -280,7 +293,17 @@ func (e *Engine) createTar(ctx context.Context, output string) error {
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("tar failed: %s", strings.TrimSpace(string(out)))
+
+		// A cancelled run is an interruption, not a tar failure.
+		if ctx.Err() != nil {
+			return fmt.Errorf("tar interrupted: %w", ctx.Err())
+		}
+
+		return filesystem.ExecDiskFull(
+			fmt.Errorf("tar failed: %s", strings.TrimSpace(string(out))),
+			out,
+			filepath.Dir(output),
+		)
 	}
 
 	return nil
@@ -297,9 +320,17 @@ func (e *Engine) compress(ctx context.Context, tarFile string) error {
 	)
 
 	out, err := cmd.CombinedOutput()
-
 	if err != nil {
-		return fmt.Errorf("zstd failed: %s", string(out))
+
+		if ctx.Err() != nil {
+			return fmt.Errorf("zstd interrupted: %w", ctx.Err())
+		}
+
+		return filesystem.ExecDiskFull(
+			fmt.Errorf("zstd failed: %s", strings.TrimSpace(string(out))),
+			out,
+			filepath.Dir(tarFile),
+		)
 	}
 
 	return nil
