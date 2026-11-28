@@ -9,6 +9,11 @@
 # Anything NOT in this file (log file location, token file, lock file,
 # state directory, etc.) is fixed by GitBack and is not configurable —
 # see internal/runtime/layout.go if you're curious why.
+#
+# To keep a second, fully separate GitBack (say, development next to your
+# real backups), run it with `--home DIR` or GITBACK_HOME=DIR. That moves
+# the config, token, state, logs, lock, mirrors and snapshots under DIR,
+# and the defaults below then point inside DIR.
 
 [github]
 
@@ -19,8 +24,12 @@ backup_gists = true
 
 [storage]
 
-# Where repository/gist mirrors are stored on disk. Must be a path
-# GitBack can create and write to. There is no maximum size check
+# Where repository/gist mirrors are stored on disk. Must be an absolute
+# path ("~" is not expanded) that GitBack can create and write to, and
+# must not be "/". Give it a directory of its own: GitBack keeps
+# repositories/, gists/ and quarantine/ (corrupt mirrors awaiting
+# recovery) inside it, plus a .gitback-owner marker that stops a second
+# GitBack instance from using the same directory. There is no maximum size check
 # built in — make sure the underlying disk has enough room for every
 # repository's full history (bare mirrors, not just latest commits).
 #
@@ -34,7 +43,12 @@ mirror_root = "/home/user/.local/share/gitback/mirrors"
 [snapshot]
 
 # Where compressed, checksummed snapshot archives (.tar.zst) are
-# written by `gitback snapshot`.
+# written by `gitback snapshot`. Must be an absolute path, and must not
+# be the same as, or inside, mirror_root (or the other way round). It
+# also gets a .gitback-owner marker.
+#
+# A snapshot holds exactly the repositories, the gists and the mirror
+# state; quarantine/ and the marker are never archived.
 output_directory = "/home/user/.local/share/gitback/snapshots"
 
 # How many recent snapshots to keep. Older snapshots (and their
