@@ -52,7 +52,7 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 	}
 	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	logger, err := logging.New(layout.LogDir, 0, 0)
+	logger, err := logging.New(layout.LogDir, "", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

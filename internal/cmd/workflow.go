@@ -56,7 +56,7 @@ func prepareRuntime() (*Runtime, error) {
 		}
 	}
 
-	logger, err := logging.New(layout.LogDir, cfg.Logging.MinKeep, cfg.Logging.RetentionDays)
+	logger, err := logging.New(layout.LogDir, layout.Home, cfg.Logging.MinKeep, cfg.Logging.RetentionDays)
 	if err != nil {
 		return nil, err
 	}

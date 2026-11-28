@@ -23,6 +23,7 @@ type Logger struct {
 	runID string
 	host  string
 	user  string
+	home  string
 
 	encoder *json.Encoder
 	file    *os.File
@@ -58,8 +59,9 @@ func CurrentLogFilePath(logDir string) string {
 // so a run spanning local midnight keeps writing to the file it
 // opened at start; nothing re-checks the date mid-run.
 //
+// home, when non-empty, is stamped on every entry (see Entry.Home).
 // retentionDays prunes old log files in logDir; <= 0 disables pruning.
-func New(logDir string, minKeep int, retentionDays int) (*Logger, error) {
+func New(logDir, home string, minKeep int, retentionDays int) (*Logger, error) {
 
 	// Doctor may call this before EnsureDirs has ever run, so the
 	// directory can't be assumed to already exist.
@@ -78,6 +80,7 @@ func New(logDir string, minKeep int, retentionDays int) (*Logger, error) {
 		runID:   generateRunID(),
 		host:    hostname(),
 		user:    currentUser(),
+		home:    home,
 		encoder: json.NewEncoder(file),
 		file:    file,
 	}
@@ -305,6 +308,7 @@ func (l *Logger) Emit(def EventDef, opts ...Option) {
 		RunID:         l.runID,
 		Host:          l.host,
 		User:          l.user,
+		Home:          l.home,
 		Component:     def.Component,
 		Event:         def.Component + "." + def.Code,
 		Message:       def.Message,

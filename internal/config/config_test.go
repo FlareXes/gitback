@@ -20,7 +20,7 @@ func discardLogger(t *testing.T) *logging.Logger {
 
 	layout := runtime.NewWithRoot(t.TempDir())
 
-	logger, err := logging.New(layout.LogDir, 0, 0)
+	logger, err := logging.New(layout.LogDir, "", 0, 0)
 	if err != nil {
 		t.Fatalf("create discard logger: %v", err)
 	}

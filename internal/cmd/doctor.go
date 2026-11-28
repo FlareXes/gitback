@@ -25,7 +25,7 @@ var doctorCmd = &cobra.Command{
 		// Best-effort logger: doctor must still produce a full report
 		// even if log writing itself is broken.
 		// minKeep=0, retentionDays=0 disables pruning; doctor is read-only.
-		logger, logErr := logging.New(layout.LogDir, 0, 0)
+		logger, logErr := logging.New(layout.LogDir, layout.Home, 0, 0)
 		if logErr != nil {
 			fmt.Fprintf(os.Stderr, "[WARN] Could not open log file: %v\n", logErr)
 		}
@@ -37,7 +37,7 @@ var doctorCmd = &cobra.Command{
 		}
 
 		// doctor doesn't prune old logs; minKeep=0, retentionDays=0 disables pruning.
-		if err := logDoctorReport(layout.LogDir, 0, 0, report); err != nil {
+		if err := logDoctorReport(layout.LogDir, layout.Home, 0, 0, report); err != nil {
 
 			fmt.Fprintf(
 				os.Stderr,
@@ -46,15 +46,20 @@ var doctorCmd = &cobra.Command{
 			)
 		}
 
+		// Only a relocated instance names its home; default output is unchanged.
+		if layout.Home != "" {
+			fmt.Printf("Home: %s\n\n", layout.Home)
+		}
+
 		printDoctorReport(report)
 
 		return nil
 	},
 }
 
-func logDoctorReport(logDir string, minKeep int, retentionDays int, report *doctor.Report) error {
+func logDoctorReport(logDir, home string, minKeep int, retentionDays int, report *doctor.Report) error {
 
-	logger, err := logging.New(logDir, minKeep, retentionDays)
+	logger, err := logging.New(logDir, home, minKeep, retentionDays)
 	if err != nil {
 		return err
 	}

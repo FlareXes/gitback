@@ -106,9 +106,14 @@ type Entry struct {
 	RunID         string `json:"run_id"`
 	Host          string `json:"host"`
 	User          string `json:"user"`
-	Component     string `json:"component"`
-	Event         string `json:"event"`
-	Message       string `json:"message"`
+
+	// Home is the --home directory of a relocated instance. Omitted for
+	// the default layout, so its entries are unchanged.
+	Home string `json:"home,omitempty"`
+
+	Component string `json:"component"`
+	Event     string `json:"event"`
+	Message   string `json:"message"`
 
 	// --- Context: populated when relevant ---
 
