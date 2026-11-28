@@ -3,6 +3,7 @@
 #
 # Custom ignore rules
 tmp/
+*.patch
 
 # Binaries for programs and plugins
 *.exe

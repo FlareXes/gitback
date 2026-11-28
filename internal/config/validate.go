@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -12,18 +13,21 @@ func (c *Config) Validate() error {
 
 	var issues []string
 
-	if c.Storage.MirrorRoot == "" {
-		issues = append(
-			issues,
-			"storage.mirror_root is required",
-		)
+	mirrorIssue := directoryIssue("storage.mirror_root", c.Storage.MirrorRoot)
+	snapshotIssue := directoryIssue("snapshot.output_directory", c.Snapshot.OutputDirectory)
+
+	for _, issue := range []string{mirrorIssue, snapshotIssue} {
+		if issue != "" {
+			issues = append(issues, issue)
+		}
 	}
 
-	if c.Snapshot.OutputDirectory == "" {
-		issues = append(
-			issues,
-			"snapshot.output_directory is required",
-		)
+	// How the two directories relate is only meaningful once each is a
+	// usable path on its own; otherwise one mistake reports twice.
+	if mirrorIssue == "" && snapshotIssue == "" {
+		if issue := relationIssue(c.Storage.MirrorRoot, c.Snapshot.OutputDirectory); issue != "" {
+			issues = append(issues, issue)
+		}
 	}
 
 	if c.Sync.Workers < 1 {
@@ -61,4 +65,81 @@ func (c *Config) Validate() error {
 	}
 
 	return errors.New(msg.String())
+}
+
+// directoryIssue checks one configured directory on its own and returns a
+// description of the problem, or "" when the path is acceptable.
+//
+// Paths must be absolute: GitBack usually runs from cron or systemd,
+// where the working directory is unpredictable, so a relative path would
+// silently point somewhere different on every run.
+func directoryIssue(key, path string) string {
+
+	switch {
+
+	case path == "":
+		return key + " is required"
+
+	case !filepath.IsAbs(path):
+		msg := fmt.Sprintf("%s must be an absolute path (got %q)", key, path)
+
+		// "~" is shell syntax; nothing in GitBack expands it.
+		if strings.HasPrefix(path, "~") {
+			msg += "; ~ is not expanded, write the full path"
+		}
+
+		return msg
+
+	case filepath.Clean(path) == string(filepath.Separator):
+		return key + " must not be the filesystem root"
+	}
+
+	return ""
+}
+
+// relationIssue rejects a mirror root and snapshot directory that are the
+// same directory or sit inside one another. Snapshot retention deletes
+// files in its directory, and the mirror root holds live data, so the two
+// must never overlap.
+func relationIssue(mirrorRoot, snapshotDir string) string {
+
+	mirrorRoot = filepath.Clean(mirrorRoot)
+	snapshotDir = filepath.Clean(snapshotDir)
+
+	switch {
+
+	case mirrorRoot == snapshotDir:
+		return fmt.Sprintf(
+			"storage.mirror_root and snapshot.output_directory must be different directories (both are %q)",
+			mirrorRoot,
+		)
+
+	case within(snapshotDir, mirrorRoot):
+		return fmt.Sprintf(
+			"storage.mirror_root (%q) must not be inside snapshot.output_directory (%q)",
+			mirrorRoot, snapshotDir,
+		)
+
+	case within(mirrorRoot, snapshotDir):
+		return fmt.Sprintf(
+			"snapshot.output_directory (%q) must not be inside storage.mirror_root (%q)",
+			snapshotDir, mirrorRoot,
+		)
+	}
+
+	return ""
+}
+
+// within reports whether child lies below parent. Comparing path
+// components rather than string prefixes keeps "/data/mirrors" and
+// "/data/mirrors-snapshots" from being mistaken for parent and child.
+func within(parent, child string) bool {
+
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+
+	return rel != "." && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

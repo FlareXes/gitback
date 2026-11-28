@@ -154,11 +154,27 @@ func Load(layout runtime.Layout) (*Config, error) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
+	// Normalise before validating so "/data/mirrors/" and
+	// "/data/./mirrors" are the same path everywhere downstream.
+	cfg.Storage.MirrorRoot = cleanPath(cfg.Storage.MirrorRoot)
+	cfg.Snapshot.OutputDirectory = cleanPath(cfg.Snapshot.OutputDirectory)
+
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 
 	return &cfg, nil
+}
+
+// cleanPath tidies a configured path. An empty value stays empty, because
+// filepath.Clean("") is "." and would hide a missing setting from Validate.
+func cleanPath(path string) string {
+
+	if path == "" {
+		return path
+	}
+
+	return filepath.Clean(path)
 }
 
 func ReadConfig(layout runtime.Layout, cfg *Config) error {
