@@ -265,31 +265,57 @@ func (e *Engine) verifyMirrors() error {
 
 // Create a tar archive containing:
 //
-//	<mirror_root>/
+//	<mirror_root>/repositories/
+//	<mirror_root>/gists/          (only if it exists)
 //
 //	state/mirrors.json
+//
+// This is an include list on purpose. Anything else under mirror_root
+// (quarantined copies, the ownership marker, whatever a future version
+// adds) stays out of snapshots without anyone having to remember to
+// exclude it. Member paths keep the "<mirror_root name>/..." prefix.
 func (e *Engine) createTar(ctx context.Context, output string) error {
 
 	mirrorRoot := e.cfg.Storage.MirrorRoot
+	parent := filepath.Dir(mirrorRoot)
 
-	stateDir := e.layout.StateDir
+	args := []string{"-cf", output, "-C", parent}
 
-	cmd := exec.CommandContext(
-		ctx,
-		"tar",
-		"-cf",
-		output,
+	for _, dir := range []string{
+		e.cfg.RepositoryMirrorRoot(),
+		e.cfg.GistMirrorRoot(),
+	} {
 
-		// Add mirror directory.
+		_, err := os.Stat(dir)
+
+		// Normal: no gists yet, or gist backup is off.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+
+		// Not "missing" — we can't tell what's there, so don't guess
+		// and risk a snapshot that silently lacks data.
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", dir, err)
+		}
+
+		member, err := filepath.Rel(parent, dir)
+		if err != nil {
+			return fmt.Errorf("archive path for %s: %w", dir, err)
+		}
+
+		args = append(args, member)
+	}
+
+	// Add mirror state file.
+	args = append(
+		args,
 		"-C",
-		filepath.Dir(mirrorRoot),
-		filepath.Base(mirrorRoot),
-
-		// Add mirror state file.
-		"-C",
-		stateDir,
+		e.layout.StateDir,
 		filepath.Base(e.layout.MirrorsStateFile),
 	)
+
+	cmd := exec.CommandContext(ctx, "tar", args...)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {

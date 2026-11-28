@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,5 +71,82 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 			names = append(names, e.Name())
 		}
 		t.Errorf("failed snapshot left files behind: %v", names)
+	}
+}
+
+// A snapshot contains exactly the mirrors and the mirror state. Other
+// things that live under mirror_root (quarantined copies, the ownership
+// marker) must stay out, and a GitHub owner that happens to be called
+// "quarantine" must not be mistaken for the quarantine directory.
+func TestCreateTar_archivesOnlyMirrorData(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	for _, withGists := range []bool{true, false} {
+
+		name := "with gists"
+		if !withGists {
+			name = "without a gists directory"
+		}
+
+		t.Run(name, func(t *testing.T) {
+
+			layout := runtime.NewWithRoot(t.TempDir())
+			cfg := config.Default(layout)
+			base := filepath.Base(cfg.Storage.MirrorRoot)
+			stateFile := filepath.Base(layout.MirrorsStateFile)
+
+			// Written to disk: [path on disk] -> [member name expected in the archive, "" if none]
+			files := map[string]string{
+				filepath.Join(cfg.RepositoryMirrorRoot(), "acme", "api.git", "HEAD"):        base + "/repositories/acme/api.git/HEAD",
+				filepath.Join(cfg.RepositoryMirrorRoot(), "quarantine", "tool.git", "HEAD"): base + "/repositories/quarantine/tool.git/HEAD",
+				layout.MirrorsStateFile: stateFile,
+
+				filepath.Join(cfg.QuarantineDir(), "repositories", "acme", "broken.git", "HEAD"): "",
+				filepath.Join(cfg.Storage.MirrorRoot, ".gitback-owner"):                          "",
+			}
+			if withGists {
+				files[filepath.Join(cfg.GistMirrorRoot(), "abc123.git", "HEAD")] = base + "/gists/abc123.git/HEAD"
+			}
+
+			for path := range files {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			out := filepath.Join(t.TempDir(), "snap.tar")
+
+			if err := New(&cfg, layout, nil).createTar(context.Background(), out); err != nil {
+				t.Fatalf("createTar() error = %v", err)
+			}
+
+			listing, err := exec.Command("tar", "-tf", out).Output()
+			if err != nil {
+				t.Fatalf("list archive: %v", err)
+			}
+
+			got := map[string]bool{}
+			for _, line := range strings.Split(strings.TrimSpace(string(listing)), "\n") {
+				got[line] = true
+			}
+
+			for _, member := range files {
+				if member != "" && !got[member] {
+					t.Errorf("archive is missing %q", member)
+				}
+			}
+
+			for member := range got {
+				if strings.HasPrefix(member, base+"/quarantine") || strings.HasSuffix(member, ".gitback-owner") {
+					t.Errorf("archive must not contain %q", member)
+				}
+			}
+		})
 	}
 }

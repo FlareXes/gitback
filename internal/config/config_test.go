@@ -143,3 +143,18 @@ func TestReadToken_nilLogger_doesNotPanic(t *testing.T) {
 		t.Errorf("token = %q, want %q", token, "env-token")
 	}
 }
+
+// Quarantine must always sit inside the configured mirror root, however
+// that root is written, so it shares the mirrors' filesystem and never
+// depends on what the root's parent directory happens to be.
+func TestQuarantineDir_isInsideMirrorRoot(t *testing.T) {
+
+	for _, root := range []string{"/mnt/backup", "/mnt/backup/mirrors"} {
+
+		cfg := Config{Storage: StorageConfig{MirrorRoot: root}}
+
+		if want := filepath.Join(root, "quarantine"); cfg.QuarantineDir() != want {
+			t.Errorf("mirror_root %q: QuarantineDir() = %q, want %q", root, cfg.QuarantineDir(), want)
+		}
+	}
+}

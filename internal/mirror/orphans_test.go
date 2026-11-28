@@ -136,3 +136,23 @@ func TestFindOrphans_backupGistsDisabled_ignoresGists(t *testing.T) {
 		t.Errorf("Gists = %v, want none with BackupGists disabled", got.Gists)
 	}
 }
+
+// Quarantine sits inside mirror_root, so a quarantined copy must never be
+// mistaken for a live mirror: it belongs in the quarantine list only.
+func TestFindOrphans_quarantinedCopyIsNotALiveOrphan(t *testing.T) {
+
+	cfg, layout := orphanFixture(t, []string{"https://github.com/owner/other.git"})
+	mkdirAll(t, filepath.Join(cfg.QuarantineDir(), "repositories", "owner", "broken.git"))
+
+	got, err := FindOrphans(cfg, layout)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(got.Repositories) != 0 {
+		t.Errorf("Repositories = %v, want none: a quarantined copy is not a live mirror", got.Repositories)
+	}
+	if want := []string{"owner/broken"}; !reflect.DeepEqual(got.QuarantinedRepositories, want) {
+		t.Errorf("QuarantinedRepositories = %v, want %v", got.QuarantinedRepositories, want)
+	}
+}
