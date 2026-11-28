@@ -3,15 +3,25 @@
 package runtime
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// HomeEnv names the environment variable that relocates the whole tree,
+// the same as the --home flag (the flag wins).
+const HomeEnv = "GITBACK_HOME"
 
 // Layout is the complete, fixed filesystem geography for GitBack.
 // None of these paths are user-configurable — they exist regardless of
 // what a user puts in config.toml. Anything a user CAN configure (mirror
 // root, snapshot output dir, workers, etc.) lives in config.Config instead.
 type Layout struct {
+	// Home is the absolute root of a relocated tree. Empty means the
+	// default XDG-style layout.
+	Home string
+
 	ConfigDir  string
 	ConfigFile string
 
@@ -35,6 +45,76 @@ func New() (Layout, error) {
 		return Layout{}, err
 	}
 	return newFromRoot(home, os.TempDir()), nil
+}
+
+// Resolve picks the layout: home flag, then GITBACK_HOME, then the default.
+func Resolve(flagHome string) (Layout, error) {
+	home := flagHome
+	if home == "" {
+		home = os.Getenv(HomeEnv)
+	}
+	if home == "" {
+		return New()
+	}
+
+	def, err := New()
+	if err != nil {
+		return Layout{}, err
+	}
+	return NewWithHome(home, def)
+}
+
+// NewWithHome builds the flat layout under dir. It refuses a dir that
+// overlaps the default layout, so a home and the default instance can
+// never share state.
+func NewWithHome(dir string, def Layout) (Layout, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return Layout{}, fmt.Errorf("resolve home %q: %w", dir, err)
+	}
+
+	for _, d := range []string{def.ConfigDir, def.DataDir, def.LogDir} {
+		if overlaps(abs, d) {
+			return Layout{}, fmt.Errorf(
+				"home %s overlaps the default GitBack directory %s; choose a directory outside it",
+				abs, d,
+			)
+		}
+	}
+
+	stateDir := filepath.Join(abs, "state")
+	return Layout{
+		Home: abs,
+
+		ConfigDir:  abs,
+		ConfigFile: filepath.Join(abs, "config.toml"),
+
+		DataDir:  abs,
+		StateDir: stateDir,
+		LogDir:   filepath.Join(abs, "logs"),
+
+		TokenFile: filepath.Join(stateDir, "github.token"),
+		LockFile:  filepath.Join(abs, "gitback.lock"),
+		TempDir:   filepath.Join(stateDir, "tmp"),
+
+		MirrorsStateFile:        filepath.Join(stateDir, "mirrors.json"),
+		RepositoryInventoryFile: filepath.Join(stateDir, "repositories.txt"),
+		GistInventoryFile:       filepath.Join(stateDir, "gists.txt"),
+	}, nil
+}
+
+// overlaps reports whether a and b are equal or one contains the other.
+func overlaps(a, b string) bool {
+	return within(a, b) || within(b, a)
+}
+
+// within reports whether path is dir or lies beneath it (component-wise).
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 // NewWithRoot builds a Layout rooted under a custom directory instead of

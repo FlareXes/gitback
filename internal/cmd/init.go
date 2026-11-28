@@ -46,7 +46,7 @@ init won't prompt, and nothing is written to the token file.`,
 
 	RunE: func(cmd *cobra.Command, args []string) error {
 
-		layout, err := runtime.New()
+		layout, err := resolveLayout()
 		if err != nil {
 			return err
 		}

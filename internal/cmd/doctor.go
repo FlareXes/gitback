@@ -8,7 +8,6 @@ import (
 
 	"github.com/flarexes/gitback/internal/doctor"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/spf13/cobra"
 )
 
@@ -18,7 +17,7 @@ var doctorCmd = &cobra.Command{
 
 	RunE: func(cmd *cobra.Command, args []string) error {
 
-		layout, err := runtime.New()
+		layout, err := resolveLayout()
 		if err != nil {
 			return err
 		}

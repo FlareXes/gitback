@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/spf13/cobra"
 )
 
@@ -20,11 +21,24 @@ var rootCmd = &cobra.Command{
 	SilenceErrors: true,
 }
 
+// homeFlag relocates the whole GitBack tree; see runtime.Resolve.
+var homeFlag string
+
+// resolveLayout is the single place commands obtain their Layout.
+func resolveLayout() (runtime.Layout, error) {
+	return runtime.Resolve(homeFlag)
+}
+
 func Execute() error {
 	return rootCmd.Execute()
 }
 
 func init() {
+
+	rootCmd.PersistentFlags().StringVar(
+		&homeFlag, "home", "",
+		"keep all GitBack data (config, state, mirrors, snapshots, logs) under `DIR` (env: GITBACK_HOME)",
+	)
 
 	rootCmd.AddGroup(
 		&cobra.Group{ID: groupSetup, Title: "Setup Commands:"},

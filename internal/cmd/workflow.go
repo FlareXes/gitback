@@ -34,7 +34,7 @@ func isCancelled(err error) bool {
 // prepareRuntime resolves the layout, loads config, ensures directories
 // exist, and opens the logger — once, shared by every command.
 func prepareRuntime() (*Runtime, error) {
-	layout, err := runtime.New()
+	layout, err := resolveLayout()
 	if err != nil {
 		return nil, err
 	}
