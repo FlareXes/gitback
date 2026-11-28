@@ -13,6 +13,7 @@ import (
 	"github.com/flarexes/gitback/internal/lock"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/mirror"
+	"github.com/flarexes/gitback/internal/ownership"
 	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/snapshot"
 )
@@ -90,6 +91,37 @@ func withLock(logger *logging.Logger, lockFile string, fn func() error) error {
 	return fn()
 }
 
+// claimStorage makes this instance the owner of its mirror and snapshot
+// directories, or refuses when another instance already owns one. It runs
+// before any command writes to them.
+func (rt *Runtime) claimStorage() error {
+	for _, dir := range []string{rt.Config.Storage.MirrorRoot, rt.Config.Snapshot.OutputDirectory} {
+		err := ownership.Claim(dir, rt.Layout.ConfigFile)
+		if err == nil {
+			continue
+		}
+
+		var conflict *ownership.ConflictError
+		if !errors.As(err, &conflict) {
+			return rt.fail(logging.Events.Filesystem.OwnershipFailed, err)
+		}
+
+		rt.Logger.Emit(
+			logging.Events.Filesystem.OwnershipConflict,
+			logging.WithError(err),
+			logging.WithCause(logging.CauseConfigInvalid),
+			logging.WithDetails(map[string]any{
+				"directory": conflict.Dir,
+				"marker":    conflict.Marker,
+				"owner":     conflict.Owner,
+				"this":      conflict.Self,
+			}),
+		)
+		return err
+	}
+	return nil
+}
+
 func executeRun(ctx context.Context) error {
 	rt, err := prepareRuntime()
 	if err != nil {
@@ -98,6 +130,10 @@ func executeRun(ctx context.Context) error {
 	defer rt.Logger.Close()
 
 	return withLock(rt.Logger, rt.Layout.LockFile, func() error {
+		// Refuse up front rather than after discovery has run.
+		if err := rt.claimStorage(); err != nil {
+			return err
+		}
 		if err := executeDiscover(ctx, rt); err != nil {
 			return err
 		}
@@ -135,6 +171,10 @@ func executeDiscover(ctx context.Context, rt *Runtime) error {
 }
 
 func executeSync(ctx context.Context, rt *Runtime) error {
+	if err := rt.claimStorage(); err != nil {
+		return err
+	}
+
 	logger := rt.Logger
 	logger.Emit(logging.Events.Sync.Started)
 
@@ -159,6 +199,10 @@ func executeSync(ctx context.Context, rt *Runtime) error {
 }
 
 func executeSnapshot(ctx context.Context, rt *Runtime, force bool) error {
+	if err := rt.claimStorage(); err != nil {
+		return err
+	}
+
 	logger := rt.Logger
 	logger.Emit(logging.Events.Snapshot.Started)
 

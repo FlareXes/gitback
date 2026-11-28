@@ -16,6 +16,7 @@ import (
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/ownership"
 	rt "github.com/flarexes/gitback/internal/runtime"
 	"github.com/google/go-github/v88/github"
 )
@@ -126,6 +127,18 @@ func Generate(layout rt.Layout, logger *logging.Logger) (*Report, error) {
 				cfg.Snapshot.OutputDirectory,
 			),
 		)
+	}
+
+	// ------------------------------------------------------------------
+	// Ownership
+	//
+	// Read-only: doctor reports a directory another instance owns but
+	// never claims one.
+	// ------------------------------------------------------------------
+
+	if cfg != nil {
+		report.AddCheck(checkOwnership("mirror ownership", cfg.Storage.MirrorRoot, layout))
+		report.AddCheck(checkOwnership("snapshot ownership", cfg.Snapshot.OutputDirectory, layout))
 	}
 
 	// ------------------------------------------------------------------
@@ -292,6 +305,23 @@ func checkDirectory(name, path string) Check {
 	return Check{
 		Name:    name,
 		Success: true,
+	}
+}
+
+// checkOwnership fails when dir's ownership marker names another instance.
+func checkOwnership(name, dir string, layout rt.Layout) Check {
+
+	err := ownership.Check(dir, layout.ConfigFile)
+	if err == nil {
+		return Check{Name: name, Success: true}
+	}
+
+	return Check{
+		Name:    name,
+		Success: false,
+		Message: err.Error(),
+		Recommendation: "Point this instance at a directory it owns, or delete the " +
+			ownership.MarkerName + " file if the other instance is retired.",
 	}
 }
 

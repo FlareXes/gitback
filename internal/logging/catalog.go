@@ -144,6 +144,8 @@ type LogRetentionEvents struct {
 type FilesystemEvents struct {
 	DirectoryRecreated EventDef
 	DiskFull           EventDef
+	OwnershipConflict  EventDef
+	OwnershipFailed    EventDef
 }
 
 type EventCatalog struct {
@@ -665,6 +667,20 @@ var Events = EventCatalog{
 			Level:       Error,
 			Message:     "No space left on device",
 			Remediation: "Free space on the affected volume (see details.volumes_free_bytes), or point storage.mirror_root / snapshot.output_directory at a larger volume, then re-run. Previous state files were left untouched.",
+		},
+		OwnershipConflict: EventDef{
+			Component:   ComponentFilesystem,
+			Code:        "ownership_conflict",
+			Level:       Error,
+			Message:     "A storage directory belongs to another gitback instance",
+			Remediation: "Point storage.mirror_root / snapshot.output_directory at a directory this instance owns, or delete the .gitback-owner marker (see details.marker) if the other instance is retired. Nothing was written.",
+		},
+		OwnershipFailed: EventDef{
+			Component:   ComponentFilesystem,
+			Code:        "ownership_claim_failed",
+			Level:       Error,
+			Message:     "Could not record ownership of a storage directory",
+			Remediation: "Ensure storage.mirror_root and snapshot.output_directory exist and are writable by this user, then re-run.",
 		},
 	},
 }
