@@ -1,5 +1,3 @@
-// internal/runtime/home_test.go
-
 package store_test
 
 import (
@@ -9,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -186,18 +185,24 @@ func TestNew_noXDGVariables_keepsTheHistoricPaths(t *testing.T) {
 	}
 
 	want := map[string]string{
-		"ConfigFile":              filepath.Join(home, ".config", "gitback", "config.toml"),
-		"TokenFile":               filepath.Join(home, ".local", "share", "gitback", "state", "github.token"),
-		"MirrorsStateFile":        filepath.Join(home, ".local", "share", "gitback", "state", "mirrors.json"),
-		"RepositoryInventoryFile": filepath.Join(home, ".local", "share", "gitback", "state", "repositories.txt"),
-		"GistInventoryFile":       filepath.Join(home, ".local", "share", "gitback", "state", "gists.txt"),
-		"LogDir":                  filepath.Join(home, ".local", "state", "gitback"),
+		"ConfigFile":       filepath.Join(home, ".config", "gitback", "config.toml"),
+		"TokenFile":        filepath.Join(home, ".local", "share", "gitback", "state", "github.token"),
+		"MirrorsStateFile": filepath.Join(home, ".local", "share", "gitback", "state", "mirrors.json"),
+		"LogDir":           filepath.Join(home, ".local", "state", "gitback"),
 	}
 	got := paths(p)
 	for name, w := range want {
 		if got[name] != w {
 			t.Errorf("%s = %q, want %q", name, got[name], w)
 		}
+	}
+
+	stateDir := filepath.Join(home, ".local", "share", "gitback", "state")
+	if want := filepath.Join(stateDir, "repositories.txt"); p.Inventory(domain.KindRepository) != want {
+		t.Errorf("Inventory(repository) = %q, want %q", p.Inventory(domain.KindRepository), want)
+	}
+	if want := filepath.Join(stateDir, "gists.txt"); p.Inventory(domain.KindGist) != want {
+		t.Errorf("Inventory(gist) = %q, want %q", p.Inventory(domain.KindGist), want)
 	}
 }
 

@@ -239,7 +239,7 @@ func FindOrphans(cfg *config.Config, paths store.Paths) (Orphans, error) {
 
 	result.Repositories, result.QuarantinedRepositories, err = findCategory(
 		domain.KindRepository,
-		paths.RepositoryInventoryFile,
+		paths.Inventory(domain.KindRepository),
 		cfg.Storage.MirrorRoot,
 		cfg.Mirrors().QuarantineDir(),
 	)
@@ -253,7 +253,7 @@ func FindOrphans(cfg *config.Config, paths store.Paths) (Orphans, error) {
 
 		result.Gists, result.QuarantinedGists, err = findCategory(
 			domain.KindGist,
-			paths.GistInventoryFile,
+			paths.Inventory(domain.KindGist),
 			cfg.Storage.MirrorRoot,
 			cfg.Mirrors().QuarantineDir(),
 		)

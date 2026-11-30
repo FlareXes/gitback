@@ -1,5 +1,3 @@
-// internal/discover/discovery.go
-
 package discovery
 
 import (
@@ -19,51 +17,19 @@ type DiscoverResult struct {
 
 func (c *Client) Discover(ctx context.Context) error {
 
-	// Repository
-	result, err := c.discoverRepositories(ctx)
-
+	repoCount, err := c.discoverAndSave(ctx, domain.KindRepository)
 	if err != nil {
 		return err
 	}
 
-	repoCount := len(result.Repos)
-
-	// Save the repositories to the inventory file
-	if err := store.WriteInventory(
-		c.paths.RepositoryInventoryFile,
-		result.Repos,
-	); err != nil {
-
-		return err
-	}
-
-	// Log discovery completion
-	c.logDiscovery("repositories", repoCount, c.paths.RepositoryInventoryFile, result.RateLimit)
-
-	// Gist
 	gistCount := 0
 
 	if c.cfg.GitHub.BackupGists {
 
-		result, err := c.discoverGists(ctx)
-
+		gistCount, err = c.discoverAndSave(ctx, domain.KindGist)
 		if err != nil {
 			return err
 		}
-
-		gistCount = len(result.Repos)
-
-		// Save the gists to the inventory file
-		if err := store.WriteInventory(
-			c.paths.GistInventoryFile,
-			result.Repos,
-		); err != nil {
-
-			return err
-		}
-
-		// Log gist completion
-		c.logDiscovery("gists", gistCount, c.paths.GistInventoryFile, result.RateLimit)
 	}
 
 	fmt.Println()
@@ -83,6 +49,32 @@ func (c *Client) Discover(ctx context.Context) error {
 	)
 
 	return nil
+}
+
+// discoverAndSave lists every repo of one kind from GitHub, writes the
+// result to that kind's inventory file, and returns how many were found.
+func (c *Client) discoverAndSave(ctx context.Context, kind domain.Kind) (int, error) {
+
+	result, lastResponse, err := c.discoverKind(ctx, kind)
+	if err != nil {
+		return 0, err
+	}
+
+	// The same token lists both kinds, so one expiry warning is enough:
+	// check it on the first listing only.
+	if kind == domain.KindRepository {
+		c.warnIfTokenExpiring(lastResponse)
+	}
+
+	inventoryFile := c.paths.Inventory(kind)
+
+	if err := store.WriteInventory(inventoryFile, result.Repos); err != nil {
+		return 0, err
+	}
+
+	c.logDiscovery(kind.DirName(), len(result.Repos), inventoryFile, result.RateLimit)
+
+	return len(result.Repos), nil
 }
 
 func (c *Client) logDiscovery(

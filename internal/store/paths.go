@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/flarexes/gitback/internal/domain"
 )
 
 // HomeEnv names the environment variable that relocates the whole tree,
@@ -33,9 +35,16 @@ type Paths struct {
 	LockFile  string
 	TempDir   string
 
-	MirrorsStateFile        string
-	RepositoryInventoryFile string
-	GistInventoryFile       string
+	MirrorsStateFile string
+}
+
+// Inventory is the file listing the repos of one kind that `gitback
+// discover` found: repositories.txt or gists.txt, in the state directory.
+func (p Paths) Inventory(kind domain.Kind) string {
+	if kind == domain.KindGist {
+		return filepath.Join(p.StateDir, "gists.txt")
+	}
+	return filepath.Join(p.StateDir, "repositories.txt")
 }
 
 // New resolves the default Paths: the XDG base directories, with the
@@ -99,9 +108,7 @@ func NewWithHome(dir string, def Paths) (Paths, error) {
 		LockFile:  filepath.Join(abs, "gitback.lock"),
 		TempDir:   filepath.Join(stateDir, "tmp"),
 
-		MirrorsStateFile:        filepath.Join(stateDir, "mirrors.json"),
-		RepositoryInventoryFile: filepath.Join(stateDir, "repositories.txt"),
-		GistInventoryFile:       filepath.Join(stateDir, "gists.txt"),
+		MirrorsStateFile: filepath.Join(stateDir, "mirrors.json"),
 	}, nil
 }
 
@@ -165,9 +172,7 @@ func newFromEnv(home string, getenv func(string) string, tmp string) Paths {
 		LockFile:  filepath.Join(tmp, "gitback.lock"),
 		TempDir:   filepath.Join(stateDir, "tmp"),
 
-		MirrorsStateFile:        filepath.Join(stateDir, "mirrors.json"),
-		RepositoryInventoryFile: filepath.Join(stateDir, "repositories.txt"),
-		GistInventoryFile:       filepath.Join(stateDir, "gists.txt"),
+		MirrorsStateFile: filepath.Join(stateDir, "mirrors.json"),
 	}
 }
 

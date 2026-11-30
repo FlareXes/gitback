@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/store"
 	"github.com/google/go-github/v88/github"
@@ -216,8 +217,8 @@ func existingInstallation(paths store.Paths) ([]string, error) {
 		{"config file", paths.ConfigFile},
 		{"github token", paths.TokenFile},
 		{"mirror state", paths.MirrorsStateFile},
-		{"repository inventory", paths.RepositoryInventoryFile},
-		{"gist inventory", paths.GistInventoryFile},
+		{"repository inventory", paths.Inventory(domain.KindRepository)},
+		{"gist inventory", paths.Inventory(domain.KindGist)},
 	}
 
 	var found []string

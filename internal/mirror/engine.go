@@ -60,9 +60,7 @@ func (e *Engine) Sync(parent context.Context) error {
 	syncStartedAt := time.Now()
 
 	// Sync repositories
-	repositories, err := e.syncRepositories(
-		ctx,
-	)
+	repositories, err := e.syncKind(ctx, domain.KindRepository)
 
 	if err != nil {
 		return err
@@ -74,7 +72,7 @@ func (e *Engine) Sync(parent context.Context) error {
 	// Skip the gist phase entirely if repos were already interrupted —
 	// starting a new phase after cancellation just repeats the burst.
 	if e.cfg.GitHub.BackupGists && ctx.Err() == nil {
-		gists, err = e.syncGists(ctx)
+		gists, err = e.syncKind(ctx, domain.KindGist)
 		if err != nil {
 			return err
 		}
