@@ -12,7 +12,12 @@ import (
 	"testing"
 
 	"github.com/flarexes/gitback/internal/clock"
+	"github.com/flarexes/gitback/internal/domain"
 )
+
+// testRepo is the repo most tests sync. Its mirror path is
+// <mirror root>/repositories/owner/x.git.
+var testRepo = domain.Repo{Kind: domain.KindRepository, Owner: "owner", Name: "x"}
 
 // quarantineNames lists the entries in one owner's quarantine directory.
 func quarantineNames(t *testing.T, e *Engine, owner string) []string {
@@ -33,9 +38,10 @@ func quarantineNames(t *testing.T, e *Engine, owner string) []string {
 	return names
 }
 
-// newSyncEngine builds an Engine over a disposable tree. A nil logger is
-// fine: Emit is nil-safe.
-func newSyncEngine(t *testing.T) *Engine {
+// newSyncEngine builds an Engine over a disposable tree that clones every
+// repo from the local bare repository at remote instead of from GitHub. A
+// nil logger is fine: Emit is nil-safe.
+func newSyncEngine(t *testing.T, remote string) *Engine {
 	t.Helper()
 
 	cfg, layout := orphanFixture(t, nil)
@@ -44,7 +50,10 @@ func newSyncEngine(t *testing.T) *Engine {
 	// layout.EnsureDirs().
 	mkdirAll(t, layout.TempDir)
 
-	return New(cfg, layout, nil)
+	e := New(cfg, layout, nil)
+	e.remoteURL = func(domain.Repo) string { return remote }
+
+	return e
 }
 
 // makeRemote builds a small bare repository to sync from. Cloning a local
@@ -109,9 +118,7 @@ func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 		mkdirAll(t, filepath.Join(q, name))
 	}
 
-	target := filepath.Join(cfg.RepositoryMirrorRoot(), "owner", "x.git")
-
-	if err := e.cleanupQuarantine(target); err != nil {
+	if err := e.cleanupQuarantine(testRepo); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -140,13 +147,11 @@ func TestCanonicalMirrorName_recognizesWhatQuarantineMirrorProduces(t *testing.T
 func TestSyncMirror_healthyMirror_clearsStaleQuarantine(t *testing.T) {
 
 	remote := makeRemote(t)
-	e := newSyncEngine(t)
+	e := newSyncEngine(t, remote)
 	ctx := context.Background()
 
-	target := filepath.Join(e.cfg.RepositoryMirrorRoot(), "owner", "x.git")
-
 	// The first sync clones the mirror.
-	if err := e.syncMirror(ctx, remote, target); err != nil {
+	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("initial sync: %v", err)
 	}
 
@@ -156,7 +161,7 @@ func TestSyncMirror_healthyMirror_clearsStaleQuarantine(t *testing.T) {
 	mkdirAll(t, filepath.Join(q, "x.git."+clock.FilenameUTCNow()))
 
 	// The second sync takes the update path.
-	if err := e.syncMirror(ctx, remote, target); err != nil {
+	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
 
@@ -171,12 +176,12 @@ func TestSyncMirror_healthyMirror_clearsStaleQuarantine(t *testing.T) {
 func TestSyncMirror_recovery_leavesNoQuarantineBehind(t *testing.T) {
 
 	remote := makeRemote(t)
-	e := newSyncEngine(t)
+	e := newSyncEngine(t, remote)
 	ctx := context.Background()
 
-	target := filepath.Join(e.cfg.RepositoryMirrorRoot(), "owner", "x.git")
+	target := e.mirrorPath(testRepo)
 
-	if err := e.syncMirror(ctx, remote, target); err != nil {
+	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("initial sync: %v", err)
 	}
 
@@ -208,7 +213,7 @@ func TestSyncMirror_recovery_leavesNoQuarantineBehind(t *testing.T) {
 	// get a timestamp suffix and two copies will exist.
 	mkdirAll(t, filepath.Join(e.cfg.QuarantineDir(), "repositories", "owner", "x.git"))
 
-	if err := e.syncMirror(ctx, remote, target); err != nil {
+	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("sync should recover the corrupt mirror: %v", err)
 	}
 

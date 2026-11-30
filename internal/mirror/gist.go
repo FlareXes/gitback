@@ -6,36 +6,23 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/state"
 )
 
-func (e *Engine) gistMirrorPath(gistURL string) string {
-	return filepath.Join(e.cfg.Storage.MirrorRoot, gistRelPath(gistURL))
-}
-
-func (e *Engine) syncGist(ctx context.Context, gistURL string) error {
-
-	return e.syncMirror(
-		ctx,
-		gistURL,
-		e.gistMirrorPath(gistURL),
-	)
-}
-
 func (e *Engine) syncGists(ctx context.Context) ([]state.Asset, error) {
 
-	jobs := make(chan string)
+	jobs := make(chan domain.Repo)
 	results := make(chan state.Asset)
 
 	var wg sync.WaitGroup
 
 	e.startWorkers(
 		ctx,
-		e.syncGist,
+		e.syncMirror,
 		jobs,
 		results,
 		&wg,
@@ -76,11 +63,11 @@ func (e *Engine) syncGists(ctx context.Context) ([]state.Asset, error) {
 // rule as dispatchRepositoryJobs: a missing inventory file just means
 // discovery hasn't run yet, but any other read failure must propagate
 // rather than being silently treated as "zero gists to sync".
-func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- string) error {
+func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- domain.Repo) error {
 
 	defer close(jobs)
 
-	gists, err := state.ReadInventory(e.layout.GistInventoryFile)
+	gists, err := state.ReadInventory(e.layout.GistInventoryFile, domain.KindGist)
 
 	if err != nil {
 
@@ -138,7 +125,8 @@ func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- string) error
 			break
 		}
 
-		fmt.Printf("[GIST] %s\n", assetName(gist))
+		// The [GIST] label already says the kind, so print the bare ID.
+		fmt.Printf("[GIST] %s\n", gist.Name)
 
 		jobs <- gist
 	}

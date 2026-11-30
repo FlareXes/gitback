@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
 )
@@ -35,7 +36,7 @@ type Orphans struct {
 }
 
 // quarantineTimestampSuffix matches the suffix quarantineMirror adds
-// when a path is already quarantined, e.g. "name.git.20260920T163629Z".
+// when a path is already quarantined, e.g. "name.git.2026-09-20T16-36-29Z".
 var quarantineTimestampSuffix = regexp.MustCompile(`\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$`)
 
 // canonicalMirrorName strips a quarantine timestamp suffix so a mirror
@@ -45,48 +46,26 @@ func canonicalMirrorName(name string) string {
 	return quarantineTimestampSuffix.ReplaceAllString(name, "")
 }
 
-// repositoryRelPath returns where a repository's mirror lives relative
-// to the mirror root, e.g. "repositories/owner/name.git". Both sync
-// (repositoryMirrorPath) and orphan detection derive paths from this
-// one function, so they can never disagree about a mirror's location.
-func repositoryRelPath(repoURL string) string {
-
-	repo := strings.TrimSuffix(repoURL, ".git")
-	parts := strings.Split(repo, "/")
-
-	// Unexpected URL shape: keep the long-standing fallback layout.
-	if len(parts) < 2 {
-		return filepath.Join("repositories", filepath.Base(repoURL))
+// orphanName is how a mirror is named in an orphan report. Orphans are
+// already grouped by kind (Orphans.Repositories, Orphans.Gists), so a gist
+// is listed by its bare ID rather than by its Key.
+func orphanName(repo domain.Repo) string {
+	if repo.Kind == domain.KindGist {
+		return repo.Name
 	}
-
-	owner := parts[len(parts)-2]
-	name := parts[len(parts)-1]
-
-	return filepath.Join("repositories", owner, name+".git")
-}
-
-// gistRelPath returns a gist mirror's path relative to the mirror
-// root, e.g. "gists/<id>.git".
-func gistRelPath(gistURL string) string {
-
-	id := assetName(gistURL)
-
-	return filepath.Join("gists", id+".git")
-}
-
-// foundMirror is one mirror directory discovered on disk. rel is its
-// path relative to the scanned base (comparable with the inventory's
-// relative paths); name is what to show a human.
-type foundMirror struct {
-	rel  string
-	name string
+	return repo.Key()
 }
 
 // scanRepositoryMirrors lists every "<owner>/<name>.git" directory
 // under base/repositories. A missing directory means none exist.
-func scanRepositoryMirrors(base string) ([]foundMirror, error) {
+//
+// A directory whose name could not be a mirror GitBack created (a
+// character GitHub does not allow in a name, say) is skipped: it is not
+// a Repo, and nothing here may treat it as one.
+func scanRepositoryMirrors(base string) ([]domain.Repo, error) {
 
-	root := filepath.Join(base, "repositories")
+	dirName := domain.KindRepository.DirName()
+	root := filepath.Join(base, dirName)
 
 	owners, err := os.ReadDir(root)
 	if err != nil {
@@ -96,7 +75,7 @@ func scanRepositoryMirrors(base string) ([]foundMirror, error) {
 		return nil, err
 	}
 
-	var found []foundMirror
+	var found []domain.Repo
 
 	for _, owner := range owners {
 
@@ -119,10 +98,12 @@ func scanRepositoryMirrors(base string) ([]foundMirror, error) {
 				continue
 			}
 
-			found = append(found, foundMirror{
-				rel:  filepath.Join("repositories", owner.Name(), name),
-				name: owner.Name() + "/" + strings.TrimSuffix(name, ".git"),
-			})
+			repo, err := domain.FromRelPath(filepath.Join(dirName, owner.Name(), name))
+			if err != nil {
+				continue
+			}
+
+			found = append(found, repo)
 		}
 	}
 
@@ -130,9 +111,10 @@ func scanRepositoryMirrors(base string) ([]foundMirror, error) {
 }
 
 // scanGistMirrors lists every "<id>.git" directory under base/gists.
-func scanGistMirrors(base string) ([]foundMirror, error) {
+func scanGistMirrors(base string) ([]domain.Repo, error) {
 
-	root := filepath.Join(base, "gists")
+	dirName := domain.KindGist.DirName()
+	root := filepath.Join(base, dirName)
 
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -142,7 +124,7 @@ func scanGistMirrors(base string) ([]foundMirror, error) {
 		return nil, err
 	}
 
-	var found []foundMirror
+	var found []domain.Repo
 
 	for _, entry := range entries {
 
@@ -152,24 +134,34 @@ func scanGistMirrors(base string) ([]foundMirror, error) {
 			continue
 		}
 
-		found = append(found, foundMirror{
-			rel:  filepath.Join("gists", name),
-			name: strings.TrimSuffix(name, ".git"),
-		})
+		repo, err := domain.FromRelPath(filepath.Join(dirName, name))
+		if err != nil {
+			continue
+		}
+
+		found = append(found, repo)
 	}
 
 	return found, nil
 }
 
-// orphansIn returns the sorted, de-duplicated names of mirrors under
-// base that are not in keep.
+// scanMirrors lists the mirrors of one kind under base.
+func scanMirrors(base string, kind domain.Kind) ([]domain.Repo, error) {
+	if kind == domain.KindGist {
+		return scanGistMirrors(base)
+	}
+	return scanRepositoryMirrors(base)
+}
+
+// orphansIn returns the sorted, de-duplicated names of mirrors of one kind
+// under base that are not in keep.
 func orphansIn(
-	scan func(base string) ([]foundMirror, error),
+	kind domain.Kind,
 	base string,
-	keep map[string]bool,
+	keep map[domain.Repo]bool,
 ) ([]string, error) {
 
-	found, err := scan(base)
+	found, err := scanMirrors(base, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -178,9 +170,9 @@ func orphansIn(
 	// but is one logical orphan.
 	seen := make(map[string]struct{})
 
-	for _, m := range found {
-		if !keep[m.rel] {
-			seen[m.name] = struct{}{}
+	for _, repo := range found {
+		if !keep[repo] {
+			seen[orphanName(repo)] = struct{}{}
 		}
 	}
 
@@ -201,14 +193,13 @@ func orphansIn(
 // but is empty is compared as-is, so every mirror is reported. That is
 // accurate, and usually a useful signal (e.g. the token lost access).
 func findCategory(
+	kind domain.Kind,
 	inventoryFile string,
-	relPath func(url string) string,
-	scan func(base string) ([]foundMirror, error),
 	mirrorRoot string,
 	quarantineRoot string,
 ) (live []string, quarantined []string, err error) {
 
-	urls, err := state.ReadInventory(inventoryFile)
+	listed, err := state.ReadInventory(inventoryFile, kind)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil, nil
@@ -216,18 +207,18 @@ func findCategory(
 		return nil, nil, err
 	}
 
-	// Everything the inventory still lists, as mirror-root-relative paths.
-	keep := make(map[string]bool, len(urls))
-	for _, url := range urls {
-		keep[relPath(url)] = true
+	// Everything the inventory still lists.
+	keep := make(map[domain.Repo]bool, len(listed))
+	for _, repo := range listed {
+		keep[repo] = true
 	}
 
-	live, err = orphansIn(scan, mirrorRoot, keep)
+	live, err = orphansIn(kind, mirrorRoot, keep)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	quarantined, err = orphansIn(scan, quarantineRoot, keep)
+	quarantined, err = orphansIn(kind, quarantineRoot, keep)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -248,9 +239,8 @@ func FindOrphans(cfg *config.Config, layout runtime.Layout) (Orphans, error) {
 	var err error
 
 	result.Repositories, result.QuarantinedRepositories, err = findCategory(
+		domain.KindRepository,
 		layout.RepositoryInventoryFile,
-		repositoryRelPath,
-		scanRepositoryMirrors,
 		cfg.Storage.MirrorRoot,
 		cfg.QuarantineDir(),
 	)
@@ -263,9 +253,8 @@ func FindOrphans(cfg *config.Config, layout runtime.Layout) (Orphans, error) {
 	if cfg.GitHub.BackupGists {
 
 		result.Gists, result.QuarantinedGists, err = findCategory(
+			domain.KindGist,
 			layout.GistInventoryFile,
-			gistRelPath,
-			scanGistMirrors,
 			cfg.Storage.MirrorRoot,
 			cfg.QuarantineDir(),
 		)
@@ -275,4 +264,18 @@ func FindOrphans(cfg *config.Config, layout runtime.Layout) (Orphans, error) {
 	}
 
 	return result, errors.Join(errs...)
+}
+
+// CountLiveGistMirrors returns how many gist mirrors currently exist on
+// disk, regardless of the inventory. Used by gitback health to report
+// leftover gist mirrors when gist backup has been disabled. Unlike
+// FindOrphans, this deliberately does not compare against the
+// inventory, since a disabled category's inventory isn't being kept
+// current at all.
+func CountLiveGistMirrors(cfg *config.Config) (int, error) {
+	found, err := scanGistMirrors(cfg.Storage.MirrorRoot)
+	if err != nil {
+		return 0, err
+	}
+	return len(found), nil
 }

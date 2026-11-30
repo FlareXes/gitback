@@ -6,7 +6,14 @@ package logging
 // changes in a way a log consumer (SIEM, dashboard, AI pipeline) needs
 // to know about. Every entry carries it, so historical logs stay
 // interpretable even after the schema evolves.
-const schemaVersion = 1
+//
+// History:
+//
+//	1  the original format. "repo" held only the last path segment, so two
+//	   owners' same-named repositories were indistinguishable.
+//	2  "repo" holds domain.Repo.Key(): "owner/name" for a repository,
+//	   "gist/<id>" for a gist. No other field changed.
+const schemaVersion = 2
 
 type Level string
 
@@ -117,9 +124,9 @@ type Entry struct {
 
 	// --- Context: populated when relevant ---
 
-	// Asset names the specific repository or gist this entry concerns.
-	// Empty for entries that aren't about one specific mirror (e.g. a
-	// run-level summary).
+	// Asset names the specific repository or gist this entry concerns,
+	// as domain.Repo.Key(): "owner/name" or "gist/<id>". Empty for entries
+	// that aren't about one specific mirror (e.g. a run-level summary).
 	Asset string `json:"repo,omitempty"`
 
 	DurationMS int64 `json:"duration_ms,omitempty"`

@@ -7,14 +7,16 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 )
 
 var ErrMirrorCorrupt = errors.New("mirror is corrupt")
 
-func (e *Engine) validateMirror(ctx context.Context, target string) error {
+func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 
-	repoName := assetName(target)
+	target := e.mirrorPath(repo)
+	repoName := repo.Key()
 
 	e.logger.Emit(logging.Events.Mirror.FsckStarted, logging.WithAsset(repoName))
 

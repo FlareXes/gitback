@@ -14,6 +14,9 @@ import "github.com/flarexes/gitback/internal/logging"
 // to avoid reporting a false "warning" status after an ordinary
 // interruption.
 type Asset struct {
+	// Name is the repo's domain.Repo.Key(): "owner/name" or "gist/<id>".
+	// (Before the Repo type it was only the last path segment, so two
+	// owners' same-named repositories looked like one.)
 	Name        string `json:"name"`
 	LastSuccess bool   `json:"last_success"`
 

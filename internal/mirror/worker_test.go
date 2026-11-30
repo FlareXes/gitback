@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/state"
 )
@@ -77,11 +78,11 @@ func TestWorker_syncsEachJobExactlyOnce(t *testing.T) {
 	e := &Engine{}
 
 	var calls int
-	syncFn := func(context.Context, string) error { calls++; return nil }
+	syncFn := func(context.Context, domain.Repo) error { calls++; return nil }
 
-	jobs := make(chan string, 1)
+	jobs := make(chan domain.Repo, 1)
 	results := make(chan state.Asset, 1)
-	jobs <- "https://github.com/owner/repo.git"
+	jobs <- domain.Repo{Kind: domain.KindRepository, Owner: "owner", Name: "repo"}
 	close(jobs)
 
 	var wg sync.WaitGroup
@@ -101,11 +102,11 @@ func TestWorker_diskFullAbortsRun(t *testing.T) {
 	e := &Engine{abort: func(err error) { cause = err }}
 
 	full := fmt.Errorf("clone: %w", syscall.ENOSPC)
-	syncFn := func(context.Context, string) error { return full }
+	syncFn := func(context.Context, domain.Repo) error { return full }
 
-	jobs := make(chan string, 1)
+	jobs := make(chan domain.Repo, 1)
 	results := make(chan state.Asset, 1)
-	jobs <- "https://github.com/owner/repo.git"
+	jobs <- domain.Repo{Kind: domain.KindRepository, Owner: "owner", Name: "repo"}
 	close(jobs)
 
 	var wg sync.WaitGroup

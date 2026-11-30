@@ -183,7 +183,7 @@ If you prefer system-wide units, add `User=` to the service, or `~` will resolve
 ├── snapshots/               # compressed archives + checksums
 └── state/
     ├── github.token         # saved token (absent with --use-env-token)
-    ├── mirrors.json         # per-asset result of the last sync
+    ├── mirrors.json         # per-repo result of the last sync, keyed `owner/name` or `gist/<id>`
     ├── repositories.txt     # inventory from the last discovery
     ├── gists.txt            # inventory from the last discovery
     └── tmp/
@@ -234,7 +234,7 @@ Every operation writes one JSON object per line to `~/.local/state/gitback/gitba
 | `run_id`                        | Short ID shared by every line of one run                       |
 | `host`, `user`                  | Machine and account that ran it                                |
 | `component`, `event`, `message` | What happened (`event` is `component.code`)                    |
-| `repo`                          | The repository or gist concerned (if any)                      |
+| `repo`                          | The repository (`owner/name`) or gist (`gist/<id>`) concerned (if any) |
 | `duration_ms`                   | How long it took (if relevant)                                 |
 | `cause`                         | Stable failure category: `auth_failure`, `network_error`, etc. | 
 | `error`                         | Raw underlying error text                                      |

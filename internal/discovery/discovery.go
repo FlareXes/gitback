@@ -6,13 +6,14 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/state"
 	"github.com/google/go-github/v88/github"
 )
 
 type DiscoverResult struct {
-	URLs      []string
+	Repos     []domain.Repo
 	RateLimit github.Rate
 }
 
@@ -25,12 +26,12 @@ func (c *Client) Discover(ctx context.Context) error {
 		return err
 	}
 
-	repoCount := len(result.URLs)
+	repoCount := len(result.Repos)
 
-	// Save repository URLs to inventory file
+	// Save the repositories to the inventory file
 	if err := state.WriteInventory(
 		c.layout.RepositoryInventoryFile,
-		result.URLs,
+		result.Repos,
 	); err != nil {
 
 		return err
@@ -50,12 +51,12 @@ func (c *Client) Discover(ctx context.Context) error {
 			return err
 		}
 
-		gistCount = len(result.URLs)
+		gistCount = len(result.Repos)
 
-		// Save gist URLs to inventory file
+		// Save the gists to the inventory file
 		if err := state.WriteInventory(
 			c.layout.GistInventoryFile,
-			result.URLs,
+			result.Repos,
 		); err != nil {
 
 			return err

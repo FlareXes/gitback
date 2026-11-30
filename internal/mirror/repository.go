@@ -6,63 +6,23 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/state"
 )
 
-func (e *Engine) repoMirrorRoot() string {
-	return filepath.Join(
-		e.cfg.Storage.MirrorRoot,
-		"repositories",
-	)
-}
-
-func (e *Engine) extractRepoName(repoURL string) string {
-
-	repo := assetName(repoURL)
-	parts := strings.Split(repo, "/")
-
-	if len(parts) < 2 {
-		return repo
-	}
-
-	return fmt.Sprintf(
-		"%s/%s",
-		parts[len(parts)-2],
-		parts[len(parts)-1],
-	)
-}
-
-// repositoryMirrorPath returns the absolute path of a repository's
-// mirror. The layout itself lives in repositoryRelPath, shared with
-// orphan detection.
-func (e *Engine) repositoryMirrorPath(repoURL string) string {
-	return filepath.Join(e.cfg.Storage.MirrorRoot, repositoryRelPath(repoURL))
-}
-
-func (e *Engine) syncRepository(ctx context.Context, repo string) error {
-
-	return e.syncMirror(
-		ctx,
-		repo,
-		e.repositoryMirrorPath(repo),
-	)
-}
-
 func (e *Engine) syncRepositories(ctx context.Context) ([]state.Asset, error) {
 
-	jobs := make(chan string)
+	jobs := make(chan domain.Repo)
 	results := make(chan state.Asset)
 
 	var wg sync.WaitGroup
 
 	e.startWorkers(
 		ctx,
-		e.syncRepository,
+		e.syncMirror,
 		jobs,
 		results,
 		&wg,
@@ -103,11 +63,11 @@ func (e *Engine) syncRepositories(ctx context.Context) ([]state.Asset, error) {
 // other read error (permissions, corruption) is real and must
 // propagate, or sync would silently process zero repositories and
 // report success.
-func (e *Engine) dispatchRepositoryJobs(ctx context.Context, jobs chan<- string) error {
+func (e *Engine) dispatchRepositoryJobs(ctx context.Context, jobs chan<- domain.Repo) error {
 
 	defer close(jobs)
 
-	repositories, err := state.ReadInventory(e.layout.RepositoryInventoryFile)
+	repositories, err := state.ReadInventory(e.layout.RepositoryInventoryFile, domain.KindRepository)
 
 	if err != nil {
 
@@ -165,7 +125,7 @@ func (e *Engine) dispatchRepositoryJobs(ctx context.Context, jobs chan<- string)
 		}
 
 		jobs <- repo
-		fmt.Printf("[REPO] %s\n", e.extractRepoName(repo))
+		fmt.Printf("[REPO] %s\n", repo.Key())
 	}
 
 	return nil

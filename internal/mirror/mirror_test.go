@@ -19,14 +19,14 @@ import (
 func TestCloneMirror_interrupted_leavesTargetMissing(t *testing.T) {
 
 	remote := makeRemote(t)
-	e := newSyncEngine(t)
+	e := newSyncEngine(t, remote)
 
-	target := filepath.Join(e.cfg.RepositoryMirrorRoot(), "owner", "x.git")
+	target := e.mirrorPath(testRepo)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // already cancelled before cloneMirror even starts
 
-	err := e.cloneMirror(ctx, remote, target)
+	err := e.cloneMirror(ctx, testRepo)
 	if err == nil {
 		t.Fatal("expected an error for an already-cancelled clone")
 	}
@@ -49,11 +49,11 @@ func TestCloneMirror_interrupted_leavesTargetMissing(t *testing.T) {
 func TestCloneMirror_success_activatesAtTarget(t *testing.T) {
 
 	remote := makeRemote(t)
-	e := newSyncEngine(t)
+	e := newSyncEngine(t, remote)
 
-	target := filepath.Join(e.cfg.RepositoryMirrorRoot(), "owner", "x.git")
+	target := e.mirrorPath(testRepo)
 
-	if err := e.cloneMirror(context.Background(), remote, target); err != nil {
+	if err := e.cloneMirror(context.Background(), testRepo); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -72,9 +72,9 @@ func TestCloneMirror_success_activatesAtTarget(t *testing.T) {
 func TestCloneMirror_staleStagingDirectory_isRemovedBeforeCloning(t *testing.T) {
 
 	remote := makeRemote(t)
-	e := newSyncEngine(t)
+	e := newSyncEngine(t, remote)
 
-	target := filepath.Join(e.cfg.RepositoryMirrorRoot(), "owner", "x.git")
+	target := e.mirrorPath(testRepo)
 	staging := target + ".tmp"
 
 	// Simulate leftover partial state from a previous interrupted clone.
@@ -82,7 +82,7 @@ func TestCloneMirror_staleStagingDirectory_isRemovedBeforeCloning(t *testing.T) 
 		t.Fatalf("setup: %v", err)
 	}
 
-	if err := e.cloneMirror(context.Background(), remote, target); err != nil {
+	if err := e.cloneMirror(context.Background(), testRepo); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 

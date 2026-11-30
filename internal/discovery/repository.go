@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/clock"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/google/go-github/v88/github"
@@ -15,7 +16,7 @@ import (
 
 func (c *Client) discoverRepositories(ctx context.Context) (DiscoverResult, error) {
 
-	var all []string
+	var all []domain.Repo
 	var lastResponse *github.Response
 
 	opt := &github.RepositoryListByAuthenticatedUserOptions{
@@ -52,10 +53,14 @@ func (c *Client) discoverRepositories(ctx context.Context) (DiscoverResult, erro
 
 		for _, repo := range repos {
 
-			all = append(
-				all,
-				repo.GetCloneURL(),
-			)
+			// ParseCloneURL checks the URL GitHub returned, so the
+			// inventory only ever holds repos GitBack can mirror.
+			parsed, err := domain.ParseCloneURL(domain.KindRepository, repo.GetCloneURL())
+			if err != nil {
+				return DiscoverResult{}, fmt.Errorf("list repositories page=%d: %w", page, err)
+			}
+
+			all = append(all, parsed)
 		}
 
 		c.logger.Emit(
@@ -95,7 +100,7 @@ func (c *Client) discoverRepositories(ctx context.Context) (DiscoverResult, erro
 	}
 
 	return DiscoverResult{
-		URLs:      all,
+		Repos:     all,
 		RateLimit: lastResponse.Rate,
 	}, nil
 }

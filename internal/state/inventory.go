@@ -9,19 +9,25 @@ import (
 	"os"
 	"strings"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 )
 
-func WriteInventory(path string, items []string) error {
+// An inventory file is the list of repos `gitback discover` found, one
+// clone URL per line, so a person can read it or grep it. In memory the
+// list is []domain.Repo; the URL text exists only in this file.
+
+// WriteInventory replaces the inventory file with repos, one clone URL each.
+func WriteInventory(path string, repos []domain.Repo) error {
 
 	return filesystem.AtomicWriteFile(
 		path,
 		0600,
 		func(w io.Writer) error {
 
-			for _, item := range items {
+			for _, repo := range repos {
 
-				if _, err := fmt.Fprintln(w, item); err != nil {
+				if _, err := fmt.Fprintln(w, repo.CloneURL()); err != nil {
 
 					return fmt.Errorf(
 						"write inventory file %s: %w",
@@ -36,7 +42,11 @@ func WriteInventory(path string, items []string) error {
 	)
 }
 
-func ReadInventory(path string) ([]string, error) {
+// ReadInventory reads an inventory file of the given kind. Blank lines are
+// skipped. A line that is not a valid clone URL for that kind is an error
+// that names the file and line: guessing would back up the wrong thing, and
+// skipping would silently stop backing something up.
+func ReadInventory(path string, kind domain.Kind) ([]domain.Repo, error) {
 
 	file, err := os.Open(path)
 
@@ -46,18 +56,23 @@ func ReadInventory(path string) ([]string, error) {
 
 	defer file.Close()
 
-	var items []string
+	var repos []domain.Repo
 	scanner := bufio.NewScanner(file)
 
-	for scanner.Scan() {
+	for lineNo := 1; scanner.Scan(); lineNo++ {
 
-		item := strings.TrimSpace(scanner.Text())
+		line := strings.TrimSpace(scanner.Text())
 
-		if item == "" {
+		if line == "" {
 			continue
 		}
 
-		items = append(items, item)
+		repo, err := domain.ParseCloneURL(kind, line)
+		if err != nil {
+			return nil, fmt.Errorf("inventory file %s line %d: %w", path, lineNo, err)
+		}
+
+		repos = append(repos, repo)
 	}
 
 	if err := scanner.Err(); err != nil {
@@ -69,5 +84,5 @@ func ReadInventory(path string) ([]string, error) {
 		)
 	}
 
-	return items, nil
+	return repos, nil
 }

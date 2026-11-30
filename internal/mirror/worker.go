@@ -6,14 +6,16 @@ import (
 	"context"
 	"sync"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/state"
 )
 
+// SyncFunc brings one repo's mirror up to date.
 type SyncFunc func(
 	context.Context,
-	string,
+	domain.Repo,
 ) error
 
 // buildAsset builds the state.Asset outcome for one sync attempt,
@@ -56,30 +58,30 @@ func buildAsset(name string, err error) state.Asset {
 func (e *Engine) worker(
 	ctx context.Context,
 	syncFn SyncFunc,
-	jobs <-chan string,
+	jobs <-chan domain.Repo,
 	results chan<- state.Asset,
 	wg *sync.WaitGroup,
 ) {
 
 	defer wg.Done()
 
-	for asset := range jobs {
+	for repo := range jobs {
 
-		err := syncFn(ctx, asset)
+		err := syncFn(ctx, repo)
 
 		// First disk-full wins; later calls are no-ops.
 		if filesystem.IsDiskFull(err) && e.abort != nil {
 			e.abort(err)
 		}
 
-		results <- buildAsset(assetName(asset), err)
+		results <- buildAsset(repo.Key(), err)
 	}
 }
 
 func (e *Engine) startWorkers(
 	ctx context.Context,
 	syncFn SyncFunc,
-	jobs <-chan string,
+	jobs <-chan domain.Repo,
 	results chan<- state.Asset,
 	wg *sync.WaitGroup,
 ) {

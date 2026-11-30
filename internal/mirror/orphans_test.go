@@ -9,12 +9,29 @@ import (
 	"testing"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
 )
 
+// inventoryOf parses clone URLs into the Repos an inventory file holds.
+func inventoryOf(t *testing.T, kind domain.Kind, urls ...string) []domain.Repo {
+	t.Helper()
+
+	var repos []domain.Repo
+	for _, url := range urls {
+		repo, err := domain.ParseCloneURL(kind, url)
+		if err != nil {
+			t.Fatalf("setup: %v", err)
+		}
+		repos = append(repos, repo)
+	}
+	return repos
+}
+
 // orphanFixture returns a Config/Layout over a disposable tree. A nil
-// repoInventory means the inventory file is never written.
+// repoInventory means the inventory file is never written; otherwise it
+// is a list of repository clone URLs.
 func orphanFixture(t *testing.T, repoInventory []string) (*config.Config, runtime.Layout) {
 	t.Helper()
 
@@ -28,7 +45,7 @@ func orphanFixture(t *testing.T, repoInventory []string) (*config.Config, runtim
 	}
 
 	if repoInventory != nil {
-		if err := state.WriteInventory(layout.RepositoryInventoryFile, repoInventory); err != nil {
+		if err := state.WriteInventory(layout.RepositoryInventoryFile, inventoryOf(t, domain.KindRepository, repoInventory...)); err != nil {
 			t.Fatalf("setup: %v", err)
 		}
 	}
@@ -69,7 +86,8 @@ func TestFindOrphans_mirrorAtSyncPath_isNotOrphan(t *testing.T) {
 	url := "https://github.com/owner/listed.git"
 	cfg, layout := orphanFixture(t, []string{url})
 
-	mkdirAll(t, New(cfg, layout, nil).repositoryMirrorPath(url))
+	repo := inventoryOf(t, domain.KindRepository, url)[0]
+	mkdirAll(t, New(cfg, layout, nil).mirrorPath(repo))
 
 	got, err := FindOrphans(cfg, layout)
 	if err != nil {
@@ -123,7 +141,7 @@ func TestFindOrphans_backupGistsDisabled_ignoresGists(t *testing.T) {
 	cfg, layout := orphanFixture(t, nil)
 	cfg.GitHub.BackupGists = false
 
-	if err := state.WriteInventory(layout.GistInventoryFile, []string{"https://gist.github.com/listed.git"}); err != nil {
+	if err := state.WriteInventory(layout.GistInventoryFile, inventoryOf(t, domain.KindGist, "https://gist.github.com/listed.git")); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	mkdirAll(t, filepath.Join(cfg.GistMirrorRoot(), "unlisted.git"))
@@ -154,5 +172,39 @@ func TestFindOrphans_quarantinedCopyIsNotALiveOrphan(t *testing.T) {
 	}
 	if want := []string{"owner/broken"}; !reflect.DeepEqual(got.QuarantinedRepositories, want) {
 		t.Errorf("QuarantinedRepositories = %v, want %v", got.QuarantinedRepositories, want)
+	}
+}
+
+// Two owners' repositories with the same name are two mirrors. Before the
+// Repo type they shared one short name, so listing one hid the other.
+func TestFindOrphans_sameNameDifferentOwner_areDistinct(t *testing.T) {
+
+	cfg, layout := orphanFixture(t, []string{"https://github.com/alice/utils.git"})
+	mkdirAll(t, filepath.Join(cfg.RepositoryMirrorRoot(), "alice", "utils.git"))
+	mkdirAll(t, filepath.Join(cfg.RepositoryMirrorRoot(), "bob", "utils.git"))
+
+	got, err := FindOrphans(cfg, layout)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := []string{"bob/utils"}; !reflect.DeepEqual(got.Repositories, want) {
+		t.Errorf("Repositories = %v, want %v", got.Repositories, want)
+	}
+}
+
+// A directory GitHub could never have produced is not a mirror, so it is
+// neither synced nor reported as an orphan.
+func TestFindOrphans_unrepresentableDirectoryName_isIgnored(t *testing.T) {
+
+	cfg, layout := orphanFixture(t, []string{"https://github.com/alice/utils.git"})
+	mkdirAll(t, filepath.Join(cfg.RepositoryMirrorRoot(), "alice", "utils.git"))
+	mkdirAll(t, filepath.Join(cfg.RepositoryMirrorRoot(), "alice", "has space.git"))
+
+	got, err := FindOrphans(cfg, layout)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got.Repositories) != 0 {
+		t.Errorf("Repositories = %v, want none", got.Repositories)
 	}
 }

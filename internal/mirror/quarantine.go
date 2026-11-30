@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 )
@@ -18,26 +18,18 @@ import (
 // quarantineMirror moves a corrupt mirror out of the active mirror tree while
 // preserving its relative directory structure. The quarantined mirror is kept
 // until a verified replacement has been created.
-func (e *Engine) quarantineMirror(target string) (string, error) {
+func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
-	repoName := strings.TrimSuffix(
-		filepath.Base(target),
-		".git",
-	)
+	target := e.mirrorPath(repo)
+	repoName := repo.Key()
 
 	e.logger.Emit(logging.Events.Mirror.QuarantineStarted, logging.WithAsset(repoName))
 
-	relative, err := filepath.Rel(
-		e.cfg.Storage.MirrorRoot,
-		target,
-	)
-	if err != nil {
-		return "", fmt.Errorf("determine quarantine path: %w", err)
-	}
-
+	// The quarantine tree mirrors the live tree, so the same RelPath
+	// that locates the live mirror locates its quarantined copy.
 	quarantinePath := filepath.Join(
 		e.cfg.QuarantineDir(),
-		relative,
+		repo.RelPath(),
 	)
 
 	// Create quarantine directory structure for appropriate resource.
@@ -80,18 +72,12 @@ func (e *Engine) quarantineMirror(target string) (string, error) {
 	return quarantinePath, nil
 }
 
-// cleanupQuarantine removes every quarantined copy of the mirror at
-// target: the plain "name.git" and any "name.git.<timestamp>" copies left
-// by repeated quarantines.
-func (e *Engine) cleanupQuarantine(target string) error {
+// cleanupQuarantine removes every quarantined copy of repo's mirror: the
+// plain "name.git" and any "name.git.<timestamp>" copies left by repeated
+// quarantines.
+func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 
-	relative, err := filepath.Rel(
-		e.cfg.Storage.MirrorRoot,
-		target,
-	)
-	if err != nil {
-		return fmt.Errorf("compute quarantine path: %w", err)
-	}
+	relative := repo.RelPath()
 
 	// All copies of one mirror sit side by side in the same directory,
 	// so a single directory listing finds every one of them.
@@ -132,7 +118,7 @@ func (e *Engine) cleanupQuarantine(target string) error {
 	if len(removed) > 0 {
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineCleanupCompleted,
-			logging.WithAsset(assetName(base)),
+			logging.WithAsset(repo.Key()),
 			logging.WithDetails(map[string]any{"removed": removed}),
 		)
 	}
@@ -171,13 +157,14 @@ func CountQuarantined(cfg *config.Config) (repositories int, gists int, err erro
 	return repositories, gists, errors.Join(errs...)
 }
 
-// countDistinct counts unique mirrors by their canonical relative path.
-func countDistinct(found []foundMirror) int {
+// countDistinct counts unique mirrors. scan already folded timestamped
+// quarantine copies onto their canonical name, so equal Repos are one mirror.
+func countDistinct(found []domain.Repo) int {
 
-	seen := make(map[string]struct{}, len(found))
+	seen := make(map[domain.Repo]struct{}, len(found))
 
-	for _, m := range found {
-		seen[m.rel] = struct{}{}
+	for _, repo := range found {
+		seen[repo] = struct{}{}
 	}
 
 	return len(seen)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/google/go-github/v88/github"
@@ -13,7 +14,7 @@ import (
 
 func (c *Client) discoverGists(ctx context.Context) (DiscoverResult, error) {
 
-	var all []string
+	var all []domain.Repo
 	var lastResponse *github.Response
 
 	opt := &github.GistListOptions{
@@ -47,10 +48,12 @@ func (c *Client) discoverGists(ctx context.Context) (DiscoverResult, error) {
 
 		for _, gist := range gists {
 
-			all = append(
-				all,
-				gist.GetGitPullURL(),
-			)
+			parsed, err := domain.ParseCloneURL(domain.KindGist, gist.GetGitPullURL())
+			if err != nil {
+				return DiscoverResult{}, fmt.Errorf("list gists page=%d: %w", page, err)
+			}
+
+			all = append(all, parsed)
 		}
 
 		c.logger.Emit(
@@ -72,7 +75,7 @@ func (c *Client) discoverGists(ctx context.Context) (DiscoverResult, error) {
 	}
 
 	return DiscoverResult{
-		URLs:      all,
+		Repos:     all,
 		RateLimit: lastResponse.Rate,
 	}, nil
 }

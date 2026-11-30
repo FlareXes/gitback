@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/runtime"
@@ -19,6 +20,11 @@ type Engine struct {
 	layout runtime.Layout
 	logger *logging.Logger
 	token  string
+
+	// remoteURL is the URL git clones a repo from. It is always
+	// repo.CloneURL() in real runs; tests replace it to clone from a
+	// local directory instead of GitHub.
+	remoteURL func(domain.Repo) string
 
 	// abort stops the whole run with a cause. Set by Sync; nil when a
 	// worker is exercised directly in a test.
@@ -34,6 +40,8 @@ func New(cfg *config.Config, layout runtime.Layout, logger *logging.Logger) *Eng
 		layout: layout,
 		logger: logger,
 		token:  token,
+
+		remoteURL: domain.Repo.CloneURL,
 	}
 }
 
