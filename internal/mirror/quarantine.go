@@ -131,7 +131,7 @@ func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 //
 // Distinct matters: a mirror quarantined more than once leaves several
 // entries on disk, but it is one mirror needing attention. Counting
-// lives here, next to the code that decides the quarantine layout, so
+// lives here, next to the code that decides the quarantine paths, so
 // the count can't drift from what quarantineMirror actually produces.
 //
 // If one category can't be read, the other is still counted and the

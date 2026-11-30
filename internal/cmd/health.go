@@ -23,7 +23,7 @@ var healthCmd = &cobra.Command{
 
 	RunE: func(cmd *cobra.Command, args []string) error {
 
-		// prepareRuntime resolves the layout, loads config, ensures
+		// prepareRuntime resolves the paths, loads config, ensures
 		// runtime directories exist, and opens the logger — the same
 		// shared setup used by sync/snapshot/discover, so health
 		// can't drift from how those commands behave.
@@ -33,7 +33,7 @@ var healthCmd = &cobra.Command{
 		}
 		defer rt.Logger.Close()
 
-		report, err := health.Generate(rt.Config, rt.Layout)
+		report, err := health.Generate(rt.Config, rt.Paths)
 		if err != nil {
 			return err
 		}

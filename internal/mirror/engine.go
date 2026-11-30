@@ -11,13 +11,13 @@ import (
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 type Engine struct {
 	cfg    *config.Config
-	layout runtime.Layout
+	paths  store.Paths
 	logger *logging.Logger
 	token  string
 
@@ -31,13 +31,13 @@ type Engine struct {
 	abort context.CancelCauseFunc
 }
 
-func New(cfg *config.Config, layout runtime.Layout, logger *logging.Logger) *Engine {
+func New(cfg *config.Config, paths store.Paths, logger *logging.Logger) *Engine {
 
-	token, _ := config.ReadToken(layout, logger)
+	token, _ := config.ReadToken(paths, logger)
 
 	return &Engine{
 		cfg:    cfg,
-		layout: layout,
+		paths:  paths,
 		logger: logger,
 		token:  token,
 
@@ -88,7 +88,7 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	// Save each repo's outcome (success or failure) to mirrors.json
 	if err := state.SaveMirrors(
-		e.layout.MirrorsStateFile,
+		e.paths.MirrorsStateFile,
 		syncStartedAt,
 		syncCompletedAt,
 		repositories,

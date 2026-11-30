@@ -42,6 +42,6 @@ func TestLogger_stampsHomeOnEveryEntry(t *testing.T) {
 
 func TestLogger_defaultLayoutHasNoHomeKey(t *testing.T) {
 	if line := emitAndRead(t, ""); strings.Contains(line, `"home"`) {
-		t.Fatalf("default-layout entry carries a home key: %s", line)
+		t.Fatalf("default-paths entry carries a home key: %s", line)
 	}
 }

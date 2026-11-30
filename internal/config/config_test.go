@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // discardLogger returns a *logging.Logger writing into a throwaway
@@ -18,9 +18,9 @@ import (
 func discardLogger(t *testing.T) *logging.Logger {
 	t.Helper()
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 
-	logger, err := logging.New(layout.LogDir, "", 0, 0)
+	logger, err := logging.New(paths.LogDir, "", 0, 0)
 	if err != nil {
 		t.Fatalf("create discard logger: %v", err)
 	}
@@ -36,18 +36,18 @@ func discardLogger(t *testing.T) *logging.Logger {
 // would silently break that guarantee.
 func TestReadToken_envTakesPrecedenceOverFile(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 
-	if err := os.MkdirAll(filepath.Dir(layout.TokenFile), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(paths.TokenFile), 0700); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if err := os.WriteFile(layout.TokenFile, []byte("file-token\n"), 0600); err != nil {
+	if err := os.WriteFile(paths.TokenFile, []byte("file-token\n"), 0600); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 
 	t.Setenv("GITBACK_TOKEN", "env-token")
 
-	token, err := ReadToken(layout, discardLogger(t))
+	token, err := ReadToken(paths, discardLogger(t))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -60,18 +60,18 @@ func TestReadToken_envTakesPrecedenceOverFile(t *testing.T) {
 // used when GITBACK_TOKEN isn't set at all.
 func TestReadToken_fallsBackToFile_whenEnvUnset(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 
-	if err := os.MkdirAll(filepath.Dir(layout.TokenFile), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(paths.TokenFile), 0700); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if err := os.WriteFile(layout.TokenFile, []byte("file-token\n"), 0600); err != nil {
+	if err := os.WriteFile(paths.TokenFile, []byte("file-token\n"), 0600); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 
 	t.Setenv("GITBACK_TOKEN", "")
 
-	token, err := ReadToken(layout, discardLogger(t))
+	token, err := ReadToken(paths, discardLogger(t))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -85,10 +85,10 @@ func TestReadToken_fallsBackToFile_whenEnvUnset(t *testing.T) {
 // gitback fails to authenticate, so it needs to tell them what to do.
 func TestReadToken_neitherSourceAvailable_returnsActionableError(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 	t.Setenv("GITBACK_TOKEN", "")
 
-	_, err := ReadToken(layout, discardLogger(t))
+	_, err := ReadToken(paths, discardLogger(t))
 	if err == nil {
 		t.Fatal("expected an error when no token is configured, got nil")
 	}
@@ -107,18 +107,18 @@ func TestReadToken_fileUnreadable_preservesUnderlyingError(t *testing.T) {
 		t.Skip("running as root ignores file permissions")
 	}
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 
-	if err := os.MkdirAll(filepath.Dir(layout.TokenFile), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(paths.TokenFile), 0700); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if err := os.WriteFile(layout.TokenFile, []byte("token\n"), 0000); err != nil {
+	if err := os.WriteFile(paths.TokenFile, []byte("token\n"), 0000); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 
 	t.Setenv("GITBACK_TOKEN", "")
 
-	_, err := ReadToken(layout, discardLogger(t))
+	_, err := ReadToken(paths, discardLogger(t))
 	if err == nil {
 		t.Fatal("expected an error for an unreadable token file, got nil")
 	}
@@ -132,10 +132,10 @@ func TestReadToken_fileUnreadable_preservesUnderlyingError(t *testing.T) {
 // which may run before its own logger is known to exist.
 func TestReadToken_nilLogger_doesNotPanic(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 	t.Setenv("GITBACK_TOKEN", "env-token")
 
-	token, err := ReadToken(layout, nil)
+	token, err := ReadToken(paths, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

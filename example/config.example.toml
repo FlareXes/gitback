@@ -8,7 +8,7 @@
 #
 # Anything NOT in this file (log file location, token file, lock file,
 # state directory, etc.) is fixed by GitBack and is not configurable —
-# see internal/runtime/layout.go if you're curious why.
+# see internal/store/paths.go if you're curious why.
 #
 # To keep a second, fully separate GitBack (say, development next to your
 # real backups), run it with `--home DIR` or GITBACK_HOME=DIR. That moves

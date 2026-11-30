@@ -12,27 +12,27 @@ import (
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/ownership"
-	"github.com/flarexes/gitback/internal/runtime"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // instance builds a Runtime for one root whose storage is the given
 // shared directories, the way two misconfigured instances would be.
 func instance(t *testing.T, mirrors, snapshots string) *Runtime {
 	t.Helper()
-	layout := runtime.NewWithRoot(t.TempDir())
-	if err := layout.EnsureDirs(); err != nil {
+	paths := store.NewWithRoot(t.TempDir())
+	if err := paths.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Default(layout)
+	cfg := config.Default(paths)
 	cfg.Storage.MirrorRoot = mirrors
 	cfg.Snapshot.OutputDirectory = snapshots
 
-	logger, err := logging.New(layout.LogDir, "", 0, 0)
+	logger, err := logging.New(paths.LogDir, "", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { logger.Close() })
-	return &Runtime{Config: &cfg, Layout: layout, Logger: logger}
+	return &Runtime{Config: &cfg, Paths: paths, Logger: logger}
 }
 
 func TestClaimStorage_secondInstanceIsRefusedBeforeAnyWork(t *testing.T) {
@@ -50,8 +50,8 @@ func TestClaimStorage_secondInstanceIsRefusedBeforeAnyWork(t *testing.T) {
 		"snapshot":     func() error { return executeSnapshot(context.Background(), second, true) },
 	} {
 		err := run()
-		if err == nil || !strings.Contains(err.Error(), first.Layout.ConfigFile) {
-			t.Errorf("%s: err = %v, want a refusal naming %s", name, err, first.Layout.ConfigFile)
+		if err == nil || !strings.Contains(err.Error(), first.Paths.ConfigFile) {
+			t.Errorf("%s: err = %v, want a refusal naming %s", name, err, first.Paths.ConfigFile)
 		}
 	}
 
@@ -63,7 +63,7 @@ func TestClaimStorage_secondInstanceIsRefusedBeforeAnyWork(t *testing.T) {
 		}
 	}
 
-	log, _ := os.ReadFile(logging.CurrentLogFilePath(second.Layout.LogDir))
+	log, _ := os.ReadFile(logging.CurrentLogFilePath(second.Paths.LogDir))
 	for _, want := range []string{"filesystem.ownership_conflict", `"cause":"config_invalid"`} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("log lacks %s:\n%s", want, log)

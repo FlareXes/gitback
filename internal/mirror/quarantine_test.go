@@ -44,13 +44,13 @@ func quarantineNames(t *testing.T, e *Engine, owner string) []string {
 func newSyncEngine(t *testing.T, remote string) *Engine {
 	t.Helper()
 
-	cfg, layout := orphanFixture(t, nil)
+	cfg, paths := orphanFixture(t, nil)
 
 	// createAskPassScript writes into TempDir, which real runs get from
-	// layout.EnsureDirs().
-	mkdirAll(t, layout.TempDir)
+	// paths.EnsureDirs().
+	mkdirAll(t, paths.TempDir)
 
-	e := New(cfg, layout, nil)
+	e := New(cfg, paths, nil)
 	e.remoteURL = func(domain.Repo) string { return remote }
 
 	return e
@@ -102,8 +102,8 @@ func makeRemote(t *testing.T) string {
 // The cleanup must remove every copy of this mirror and nothing else.
 func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 
-	cfg, layout := orphanFixture(t, nil)
-	e := New(cfg, layout, nil)
+	cfg, paths := orphanFixture(t, nil)
+	e := New(cfg, paths, nil)
 
 	q := filepath.Join(cfg.QuarantineDir(), "repositories")
 

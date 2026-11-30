@@ -15,14 +15,14 @@ import (
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/mirror"
 	"github.com/flarexes/gitback/internal/ownership"
-	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/snapshot"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // Runtime contains everything required to execute a GitBack command.
 type Runtime struct {
 	Config *config.Config
-	Layout runtime.Layout
+	Paths  store.Paths
 	Logger *logging.Logger
 }
 
@@ -33,39 +33,39 @@ func isCancelled(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// prepareRuntime resolves the layout, loads config, ensures directories
+// prepareRuntime resolves the paths, loads config, ensures directories
 // exist, and opens the logger — once, shared by every command.
 func prepareRuntime() (*Runtime, error) {
-	layout, err := resolveLayout()
+	paths, err := resolvePaths()
 	if err != nil {
 		return nil, err
 	}
 
-	if err := layout.EnsureDirs(); err != nil {
+	if err := paths.EnsureDirs(); err != nil {
 		return nil, err
 	}
 
-	cfg, err := config.Load(layout)
+	cfg, err := config.Load(paths)
 	if err != nil {
 		return nil, err
 	}
 
 	// Mirror/snapshot dirs are user-configured, so they're ensured here
-	// rather than inside layout.EnsureDirs().
+	// rather than inside paths.EnsureDirs().
 	for _, dir := range []string{cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory} {
 		if _, err := filesystem.CreateDirectory(dir); err != nil {
 			return nil, err
 		}
 	}
 
-	logger, err := logging.New(layout.LogDir, layout.Home, cfg.Logging.MinKeep, cfg.Logging.RetentionDays)
+	logger, err := logging.New(paths.LogDir, paths.Home, cfg.Logging.MinKeep, cfg.Logging.RetentionDays)
 	if err != nil {
 		return nil, err
 	}
 
 	return &Runtime{
 		Config: cfg,
-		Layout: layout,
+		Paths:  paths,
 		Logger: logger,
 	}, nil
 }
@@ -97,7 +97,7 @@ func withLock(logger *logging.Logger, lockFile string, fn func() error) error {
 // before any command writes to them.
 func (rt *Runtime) claimStorage() error {
 	for _, dir := range []string{rt.Config.Storage.MirrorRoot, rt.Config.Snapshot.OutputDirectory} {
-		err := ownership.Claim(dir, rt.Layout.ConfigFile)
+		err := ownership.Claim(dir, rt.Paths.ConfigFile)
 		if err == nil {
 			continue
 		}
@@ -130,7 +130,7 @@ func executeRun(ctx context.Context) error {
 	}
 	defer rt.Logger.Close()
 
-	return withLock(rt.Logger, rt.Layout.LockFile, func() error {
+	return withLock(rt.Logger, rt.Paths.LockFile, func() error {
 		// Refuse up front rather than after discovery has run.
 		if err := rt.claimStorage(); err != nil {
 			return err
@@ -149,7 +149,7 @@ func executeDiscover(ctx context.Context, rt *Runtime) error {
 	logger := rt.Logger
 	logger.Emit(logging.Events.GitHub.DiscoveryStarted)
 
-	client, err := discovery.New(rt.Config, rt.Layout, logger)
+	client, err := discovery.New(rt.Config, rt.Paths, logger)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func executeSync(ctx context.Context, rt *Runtime) error {
 	logger := rt.Logger
 	logger.Emit(logging.Events.Sync.Started)
 
-	engine := mirror.New(rt.Config, rt.Layout, logger)
+	engine := mirror.New(rt.Config, rt.Paths, logger)
 
 	if err := engine.Sync(ctx); err != nil {
 
@@ -207,7 +207,7 @@ func executeSnapshot(ctx context.Context, rt *Runtime, force bool) error {
 	logger := rt.Logger
 	logger.Emit(logging.Events.Snapshot.Started)
 
-	engine := snapshot.New(rt.Config, rt.Layout, logger)
+	engine := snapshot.New(rt.Config, rt.Paths, logger)
 	if err := engine.Create(ctx, force); err != nil {
 
 		if isCancelled(err) {

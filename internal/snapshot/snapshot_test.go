@@ -12,8 +12,8 @@ import (
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // A snapshot that dies partway (here: zstd hits a full disk after writing
@@ -25,11 +25,11 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 		t.Skip("tar not installed")
 	}
 
-	layout := runtime.NewWithRoot(t.TempDir())
-	cfg := config.Default(layout)
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
 
 	for _, dir := range []string{
-		layout.StateDir, layout.LogDir,
+		paths.StateDir, paths.LogDir,
 		cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory,
 	} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -37,7 +37,7 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 		}
 	}
 
-	if err := state.SaveMirrors(layout.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
+	if err := state.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,13 +52,13 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 	}
 	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	logger, err := logging.New(layout.LogDir, "", 0, 0)
+	logger, err := logging.New(paths.LogDir, "", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer logger.Close()
 
-	err = New(&cfg, layout, logger).Create(context.Background(), false)
+	err = New(&cfg, paths, logger).Create(context.Background(), false)
 
 	if !filesystem.IsDiskFull(err) {
 		t.Errorf("Create() error = %v, want a disk-full error", err)
@@ -93,16 +93,16 @@ func TestCreateTar_archivesOnlyMirrorData(t *testing.T) {
 
 		t.Run(name, func(t *testing.T) {
 
-			layout := runtime.NewWithRoot(t.TempDir())
-			cfg := config.Default(layout)
+			paths := store.NewWithRoot(t.TempDir())
+			cfg := config.Default(paths)
 			base := filepath.Base(cfg.Storage.MirrorRoot)
-			stateFile := filepath.Base(layout.MirrorsStateFile)
+			stateFile := filepath.Base(paths.MirrorsStateFile)
 
 			// Written to disk: [path on disk] -> [member name expected in the archive, "" if none]
 			files := map[string]string{
 				filepath.Join(cfg.RepositoryMirrorRoot(), "acme", "api.git", "HEAD"):        base + "/repositories/acme/api.git/HEAD",
 				filepath.Join(cfg.RepositoryMirrorRoot(), "quarantine", "tool.git", "HEAD"): base + "/repositories/quarantine/tool.git/HEAD",
-				layout.MirrorsStateFile: stateFile,
+				paths.MirrorsStateFile: stateFile,
 
 				filepath.Join(cfg.QuarantineDir(), "repositories", "acme", "broken.git", "HEAD"): "",
 				filepath.Join(cfg.Storage.MirrorRoot, ".gitback-owner"):                          "",
@@ -122,7 +122,7 @@ func TestCreateTar_archivesOnlyMirrorData(t *testing.T) {
 
 			out := filepath.Join(t.TempDir(), "snap.tar")
 
-			if err := New(&cfg, layout, nil).createTar(context.Background(), out); err != nil {
+			if err := New(&cfg, paths, nil).createTar(context.Background(), out); err != nil {
 				t.Fatalf("createTar() error = %v", err)
 			}
 

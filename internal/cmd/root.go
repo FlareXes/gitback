@@ -3,7 +3,7 @@
 package cmd
 
 import (
-	"github.com/flarexes/gitback/internal/runtime"
+	"github.com/flarexes/gitback/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -21,12 +21,12 @@ var rootCmd = &cobra.Command{
 	SilenceErrors: true,
 }
 
-// homeFlag relocates the whole GitBack tree; see runtime.Resolve.
+// homeFlag relocates the whole GitBack tree; see store.Resolve.
 var homeFlag string
 
-// resolveLayout is the single place commands obtain their Layout.
-func resolveLayout() (runtime.Layout, error) {
-	return runtime.Resolve(homeFlag)
+// resolvePaths is the single place commands obtain their Paths.
+func resolvePaths() (store.Paths, error) {
+	return store.Resolve(homeFlag)
 }
 
 func Execute() error {

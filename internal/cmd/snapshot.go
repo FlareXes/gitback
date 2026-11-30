@@ -25,7 +25,7 @@ var snapshotCmd = &cobra.Command{
 		// so a signal arriving while the lock itself is being acquired
 		// is also respected, not just once inside executeSnapshot.
 		return runCancelable(func(ctx context.Context) error {
-			return withLock(rt.Logger, rt.Layout.LockFile, func() error {
+			return withLock(rt.Logger, rt.Paths.LockFile, func() error {
 				return executeSnapshot(ctx, rt, snapshotForce)
 			})
 		})

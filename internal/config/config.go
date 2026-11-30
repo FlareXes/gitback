@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
+	"github.com/flarexes/gitback/internal/store"
 	"github.com/spf13/viper"
 )
 
@@ -78,16 +78,16 @@ func (c Config) QuarantineDir() string {
 	return filepath.Join(c.Storage.MirrorRoot, "quarantine")
 }
 
-// Default returns the default configuration, given a resolved Layout so
+// Default returns the default configuration, given a resolved Paths so
 // that default mirror/snapshot paths sit alongside GitBack's other data.
-func Default(layout runtime.Layout) Config {
+func Default(paths store.Paths) Config {
 	return Config{
 		GitHub: GitHubConfig{BackupGists: true},
 		Storage: StorageConfig{
-			MirrorRoot: filepath.Join(layout.DataDir, "mirrors"),
+			MirrorRoot: filepath.Join(paths.DataDir, "mirrors"),
 		},
 		Snapshot: SnapshotConfig{
-			OutputDirectory: filepath.Join(layout.DataDir, "snapshots"),
+			OutputDirectory: filepath.Join(paths.DataDir, "snapshots"),
 			Retention:       0,
 		},
 		Sync: SyncConfig{
@@ -143,25 +143,25 @@ min_keep = %d
 	return os.WriteFile(path, []byte(content), 0600)
 }
 
-// Load reads and validates configuration using the given Layout to locate
+// Load reads and validates configuration using the given Paths to locate
 // config.toml. It never falls back to defaults — a missing config file is
 // a hard error, since GitBack shouldn't silently run on unconfigured
 // defaults. Run `gitback init` to create one.
-func Load(layout runtime.Layout) (*Config, error) {
+func Load(paths store.Paths) (*Config, error) {
 
-	if _, err := os.Stat(layout.ConfigFile); err != nil {
+	if _, err := os.Stat(paths.ConfigFile); err != nil {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf(
 				"config file not found at %s; run `gitback init`",
-				layout.ConfigFile,
+				paths.ConfigFile,
 			)
 		}
 		return nil, err
 	}
 
-	cfg := Default(layout)
+	cfg := Default(paths)
 
-	if err := ReadConfig(layout, &cfg); err != nil {
+	if err := ReadConfig(paths, &cfg); err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
@@ -188,9 +188,9 @@ func cleanPath(path string) string {
 	return filepath.Clean(path)
 }
 
-func ReadConfig(layout runtime.Layout, cfg *Config) error {
+func ReadConfig(paths store.Paths, cfg *Config) error {
 	v := viper.New()
-	v.SetConfigFile(layout.ConfigFile)
+	v.SetConfigFile(paths.ConfigFile)
 	v.AutomaticEnv()
 
 	if err := v.ReadInConfig(); err != nil {
@@ -200,14 +200,14 @@ func ReadConfig(layout runtime.Layout, cfg *Config) error {
 	return v.Unmarshal(cfg)
 }
 
-// ReadToken reads the GitHub token from GITBACK_TOKEN or the layout's
+// ReadToken reads the GitHub token from GITBACK_TOKEN or the Paths'
 // token file, and logs which source was used.
 //
 // GITBACK_TOKEN always takes precedence over the token file.
 //
 // logger may be nil (some callers, like doctor, may not have a
 // working logger yet) — Emit is nil-safe, so this never panics.
-func ReadToken(layout runtime.Layout, logger *logging.Logger) (string, error) {
+func ReadToken(paths store.Paths, logger *logging.Logger) (string, error) {
 
 	// Read token from environment variable.
 	if token := strings.TrimSpace(os.Getenv("GITBACK_TOKEN")); token != "" {
@@ -221,7 +221,7 @@ func ReadToken(layout runtime.Layout, logger *logging.Logger) (string, error) {
 	}
 
 	// If no token in environment, read from token file.
-	data, err := os.ReadFile(layout.TokenFile)
+	data, err := os.ReadFile(paths.TokenFile)
 
 	// Formatted error message.
 	errTokenNotConfigured := fmt.Errorf(

@@ -1,6 +1,6 @@
-// internal/runtime/layout.go
+// internal/store/paths.go
 
-package runtime
+package store
 
 import (
 	"fmt"
@@ -13,13 +13,13 @@ import (
 // the same as the --home flag (the flag wins).
 const HomeEnv = "GITBACK_HOME"
 
-// Layout is the complete, fixed filesystem geography for GitBack.
+// Paths is the complete, fixed filesystem geography for GitBack.
 // None of these paths are user-configurable — they exist regardless of
 // what a user puts in config.toml. Anything a user CAN configure (mirror
 // root, snapshot output dir, workers, etc.) lives in config.Config instead.
-type Layout struct {
+type Paths struct {
 	// Home is the absolute root of a relocated tree. Empty means the
-	// default XDG-style layout.
+	// default XDG layout.
 	Home string
 
 	ConfigDir  string
@@ -38,17 +38,19 @@ type Layout struct {
 	GistInventoryFile       string
 }
 
-// New resolves Layout from the OS home directory (XDG-style conventions).
-func New() (Layout, error) {
+// New resolves the default Paths: the XDG base directories, with the
+// standard fallbacks under the user's home directory (see newFromEnv).
+func New() (Paths, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return Layout{}, err
+		return Paths{}, err
 	}
-	return newFromRoot(home, os.TempDir()), nil
+	return newFromEnv(home, os.Getenv, os.TempDir()), nil
 }
 
-// Resolve picks the layout: home flag, then GITBACK_HOME, then the default.
-func Resolve(flagHome string) (Layout, error) {
+// Resolve picks the Paths: the home flag, then GITBACK_HOME, then the
+// XDG defaults.
+func Resolve(flagHome string) (Paths, error) {
 	home := flagHome
 	if home == "" {
 		home = os.Getenv(HomeEnv)
@@ -59,23 +61,23 @@ func Resolve(flagHome string) (Layout, error) {
 
 	def, err := New()
 	if err != nil {
-		return Layout{}, err
+		return Paths{}, err
 	}
 	return NewWithHome(home, def)
 }
 
 // NewWithHome builds the flat layout under dir. It refuses a dir that
-// overlaps the default layout, so a home and the default instance can
+// overlaps the default directories, so a home and the default instance can
 // never share state.
-func NewWithHome(dir string, def Layout) (Layout, error) {
+func NewWithHome(dir string, def Paths) (Paths, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return Layout{}, fmt.Errorf("resolve home %q: %w", dir, err)
+		return Paths{}, fmt.Errorf("resolve home %q: %w", dir, err)
 	}
 
 	for _, d := range []string{def.ConfigDir, def.DataDir, def.LogDir} {
 		if overlaps(abs, d) {
-			return Layout{}, fmt.Errorf(
+			return Paths{}, fmt.Errorf(
 				"home %s overlaps the default GitBack directory %s; choose a directory outside it",
 				abs, d,
 			)
@@ -83,7 +85,7 @@ func NewWithHome(dir string, def Layout) (Layout, error) {
 	}
 
 	stateDir := filepath.Join(abs, "state")
-	return Layout{
+	return Paths{
 		Home: abs,
 
 		ConfigDir:  abs,
@@ -117,19 +119,41 @@ func within(path, dir string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-// NewWithRoot builds a Layout rooted under a custom directory instead of
-// the real $HOME. Intended for tests: pass t.TempDir().
-func NewWithRoot(root string) Layout {
-	return newFromRoot(root, root)
+// NewWithRoot builds a Paths rooted under a custom directory instead of
+// the real $HOME, ignoring the XDG_* variables so the result never depends
+// on the machine running the test. Intended for tests: pass t.TempDir().
+func NewWithRoot(root string) Paths {
+	return newFromEnv(root, func(string) string { return "" }, root)
 }
 
-func newFromRoot(home, tmp string) Layout {
-	configDir := filepath.Join(home, ".config", "gitback")
-	dataDir := filepath.Join(home, ".local", "share", "gitback")
-	stateDir := filepath.Join(dataDir, "state")
-	logDir := filepath.Join(home, ".local", "state", "gitback")
+// xdgDir returns the GitBack directory under one XDG base directory.
+//
+// The XDG Base Directory spec says a variable that is unset, empty, or not an
+// absolute path is ignored, so fallback (relative to home) is used then.
+func xdgDir(getenv func(string) string, variable, home, fallback string) string {
 
-	return Layout{
+	if base := getenv(variable); filepath.IsAbs(base) {
+		return filepath.Join(base, "gitback")
+	}
+
+	return filepath.Join(home, fallback, "gitback")
+}
+
+// newFromEnv is where the default layout is defined. With none of the XDG_*
+// variables set it gives the same paths GitBack has always used:
+//
+//	config  ~/.config/gitback          (XDG_CONFIG_HOME)
+//	data    ~/.local/share/gitback     (XDG_DATA_HOME)
+//	logs    ~/.local/state/gitback     (XDG_STATE_HOME)
+//
+// state/ lives inside the data directory, and the lock file sits in tmp.
+func newFromEnv(home string, getenv func(string) string, tmp string) Paths {
+	configDir := xdgDir(getenv, "XDG_CONFIG_HOME", home, ".config")
+	dataDir := xdgDir(getenv, "XDG_DATA_HOME", home, filepath.Join(".local", "share"))
+	stateDir := filepath.Join(dataDir, "state")
+	logDir := xdgDir(getenv, "XDG_STATE_HOME", home, filepath.Join(".local", "state"))
+
+	return Paths{
 		ConfigDir:  configDir,
 		ConfigFile: filepath.Join(configDir, "config.toml"),
 
@@ -147,10 +171,10 @@ func newFromRoot(home, tmp string) Layout {
 	}
 }
 
-// EnsureDirs creates every directory this Layout needs. Missing directories
+// EnsureDirs creates every directory this Paths needs. Missing directories
 // are treated as recoverable — commands like `gitback sync` should work
 // again even if state/gitback dirs were deleted out from under GitBack.
-func (l Layout) EnsureDirs() error {
+func (l Paths) EnsureDirs() error {
 	dirs := []string{
 		l.ConfigDir,
 		l.DataDir,

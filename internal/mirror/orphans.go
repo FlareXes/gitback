@@ -17,8 +17,8 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // Orphans lists mirrors present on disk but absent from the current
@@ -232,7 +232,7 @@ func findCategory(
 // If a category can't be checked (e.g. its inventory is unreadable),
 // the other category's results are still returned alongside a non-nil
 // error, so one bad file doesn't hide everything else.
-func FindOrphans(cfg *config.Config, layout runtime.Layout) (Orphans, error) {
+func FindOrphans(cfg *config.Config, paths store.Paths) (Orphans, error) {
 
 	var result Orphans
 	var errs []error
@@ -240,7 +240,7 @@ func FindOrphans(cfg *config.Config, layout runtime.Layout) (Orphans, error) {
 
 	result.Repositories, result.QuarantinedRepositories, err = findCategory(
 		domain.KindRepository,
-		layout.RepositoryInventoryFile,
+		paths.RepositoryInventoryFile,
 		cfg.Storage.MirrorRoot,
 		cfg.QuarantineDir(),
 	)
@@ -254,7 +254,7 @@ func FindOrphans(cfg *config.Config, layout runtime.Layout) (Orphans, error) {
 
 		result.Gists, result.QuarantinedGists, err = findCategory(
 			domain.KindGist,
-			layout.GistInventoryFile,
+			paths.GistInventoryFile,
 			cfg.Storage.MirrorRoot,
 			cfg.QuarantineDir(),
 		)

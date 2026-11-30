@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flarexes/gitback/internal/runtime"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 func TestValidate_storagePaths(t *testing.T) {
@@ -79,7 +79,7 @@ func TestValidate_storagePaths(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 
-			cfg := Default(runtime.NewWithRoot(t.TempDir()))
+			cfg := Default(store.NewWithRoot(t.TempDir()))
 			tt.mutate(&cfg)
 
 			err := cfg.Validate()
@@ -102,22 +102,22 @@ func TestValidate_storagePaths(t *testing.T) {
 // spelling of each directory.
 func TestLoad_cleansConfiguredPaths(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
-	if err := os.MkdirAll(layout.ConfigDir, 0o700); err != nil {
+	paths := store.NewWithRoot(t.TempDir())
+	if err := os.MkdirAll(paths.ConfigDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
 	root := t.TempDir()
 
-	cfg := Default(layout)
+	cfg := Default(paths)
 	cfg.Storage.MirrorRoot = root + "/mirrors/"
 	cfg.Snapshot.OutputDirectory = root + "/x/../snapshots"
 
-	if err := Write(layout.ConfigFile, cfg); err != nil {
+	if err := Write(paths.ConfigFile, cfg); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := Load(layout)
+	got, err := Load(paths)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}

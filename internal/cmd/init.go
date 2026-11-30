@@ -12,7 +12,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/ghauth"
-	"github.com/flarexes/gitback/internal/runtime"
+	"github.com/flarexes/gitback/internal/store"
 	"github.com/google/go-github/v88/github"
 	"github.com/spf13/cobra"
 )
@@ -46,12 +46,12 @@ init won't prompt, and nothing is written to the token file.`,
 
 	RunE: func(cmd *cobra.Command, args []string) error {
 
-		layout, err := resolveLayout()
+		paths, err := resolvePaths()
 		if err != nil {
 			return err
 		}
 
-		found, err := existingInstallation(layout)
+		found, err := existingInstallation(paths)
 		if err != nil {
 			return err
 		}
@@ -70,11 +70,11 @@ init won't prompt, and nothing is written to the token file.`,
 			)
 		}
 
-		if err := layout.EnsureDirs(); err != nil {
+		if err := paths.EnsureDirs(); err != nil {
 			return err
 		}
 
-		cfg := config.Default(layout)
+		cfg := config.Default(paths)
 
 		for _, dir := range []string{cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory} {
 			if err := os.MkdirAll(dir, 0700); err != nil {
@@ -115,7 +115,7 @@ init won't prompt, and nothing is written to the token file.`,
 			return fmt.Errorf("github authentication failed: %w", err)
 		}
 
-		configPath := layout.ConfigFile
+		configPath := paths.ConfigFile
 
 		if err := config.Write(configPath, cfg); err != nil {
 			return err
@@ -126,12 +126,12 @@ init won't prompt, and nothing is written to the token file.`,
 		// from your environment every time", so writing it to disk
 		// here would silently break that promise.
 		if !initUseEnvToken {
-			if err := os.WriteFile(layout.TokenFile, []byte(token+"\n"), 0600); err != nil {
+			if err := os.WriteFile(paths.TokenFile, []byte(token+"\n"), 0600); err != nil {
 				return err
 			}
 		}
 
-		if _, err := config.Load(layout); err != nil {
+		if _, err := config.Load(paths); err != nil {
 			return fmt.Errorf("post-init validation failed: %w", err)
 		}
 
@@ -140,7 +140,7 @@ init won't prompt, and nothing is written to the token file.`,
 		if initUseEnvToken {
 			fmt.Println("Token source:     GITBACK_TOKEN environment variable (not saved to disk)")
 		} else {
-			fmt.Printf("Token file:       %s\n", layout.TokenFile)
+			fmt.Printf("Token file:       %s\n", paths.TokenFile)
 		}
 
 		fmt.Printf("Config file:      %s\n", configPath)
@@ -207,17 +207,17 @@ func resolveInitToken(useEnvToken bool, stdin *bufio.Reader) (string, error) {
 
 // existingInstallation reports which markers of a previous `gitback init`
 // are present on disk. To avoid overwriting existing data & token
-func existingInstallation(layout runtime.Layout) ([]string, error) {
+func existingInstallation(paths store.Paths) ([]string, error) {
 
 	candidates := []struct {
 		label string
 		path  string
 	}{
-		{"config file", layout.ConfigFile},
-		{"github token", layout.TokenFile},
-		{"mirror state", layout.MirrorsStateFile},
-		{"repository inventory", layout.RepositoryInventoryFile},
-		{"gist inventory", layout.GistInventoryFile},
+		{"config file", paths.ConfigFile},
+		{"github token", paths.TokenFile},
+		{"mirror state", paths.MirrorsStateFile},
+		{"repository inventory", paths.RepositoryInventoryFile},
+		{"gist inventory", paths.GistInventoryFile},
 	}
 
 	var found []string

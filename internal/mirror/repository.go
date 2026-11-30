@@ -67,7 +67,7 @@ func (e *Engine) dispatchRepositoryJobs(ctx context.Context, jobs chan<- domain.
 
 	defer close(jobs)
 
-	repositories, err := state.ReadInventory(e.layout.RepositoryInventoryFile, domain.KindRepository)
+	repositories, err := state.ReadInventory(e.paths.RepositoryInventoryFile, domain.KindRepository)
 
 	if err != nil {
 
@@ -76,7 +76,7 @@ func (e *Engine) dispatchRepositoryJobs(ctx context.Context, jobs chan<- domain.
 
 			e.logger.Emit(
 				logging.Events.Inventory.Missing,
-				logging.WithDetails(map[string]any{"inventory_file": e.layout.RepositoryInventoryFile}),
+				logging.WithDetails(map[string]any{"inventory_file": e.paths.RepositoryInventoryFile}),
 			)
 
 			fmt.Println(
@@ -91,12 +91,12 @@ func (e *Engine) dispatchRepositoryJobs(ctx context.Context, jobs chan<- domain.
 		e.logger.Emit(
 			logging.Events.Inventory.ReadFailed,
 			logging.WithError(err),
-			logging.WithDetails(map[string]any{"inventory_file": e.layout.RepositoryInventoryFile}),
+			logging.WithDetails(map[string]any{"inventory_file": e.paths.RepositoryInventoryFile}),
 		)
 
 		return fmt.Errorf(
 			"read repository inventory %s: %w",
-			e.layout.RepositoryInventoryFile,
+			e.paths.RepositoryInventoryFile,
 			err,
 		)
 	}
@@ -105,7 +105,7 @@ func (e *Engine) dispatchRepositoryJobs(ctx context.Context, jobs chan<- domain.
 
 		e.logger.Emit(
 			logging.Events.Inventory.Empty,
-			logging.WithDetails(map[string]any{"inventory_file": e.layout.RepositoryInventoryFile}),
+			logging.WithDetails(map[string]any{"inventory_file": e.paths.RepositoryInventoryFile}),
 		)
 
 		fmt.Println(

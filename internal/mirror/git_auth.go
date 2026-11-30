@@ -19,7 +19,7 @@ esac
 `
 
 	file, err := os.CreateTemp(
-		e.layout.TempDir,
+		e.paths.TempDir,
 		"gitback-askpass-*",
 	)
 	if err != nil {

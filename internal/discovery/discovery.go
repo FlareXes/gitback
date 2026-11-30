@@ -30,7 +30,7 @@ func (c *Client) Discover(ctx context.Context) error {
 
 	// Save the repositories to the inventory file
 	if err := state.WriteInventory(
-		c.layout.RepositoryInventoryFile,
+		c.paths.RepositoryInventoryFile,
 		result.Repos,
 	); err != nil {
 
@@ -38,7 +38,7 @@ func (c *Client) Discover(ctx context.Context) error {
 	}
 
 	// Log discovery completion
-	c.logDiscovery("repositories", repoCount, c.layout.RepositoryInventoryFile, result.RateLimit)
+	c.logDiscovery("repositories", repoCount, c.paths.RepositoryInventoryFile, result.RateLimit)
 
 	// Gist
 	gistCount := 0
@@ -55,7 +55,7 @@ func (c *Client) Discover(ctx context.Context) error {
 
 		// Save the gists to the inventory file
 		if err := state.WriteInventory(
-			c.layout.GistInventoryFile,
+			c.paths.GistInventoryFile,
 			result.Repos,
 		); err != nil {
 
@@ -63,7 +63,7 @@ func (c *Client) Discover(ctx context.Context) error {
 		}
 
 		// Log gist completion
-		c.logDiscovery("gists", gistCount, c.layout.GistInventoryFile, result.RateLimit)
+		c.logDiscovery("gists", gistCount, c.paths.GistInventoryFile, result.RateLimit)
 	}
 
 	fmt.Println()

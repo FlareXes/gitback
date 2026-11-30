@@ -91,7 +91,7 @@ type Entry struct {
 	User          string `json:"user"`
 
 	// Home is the --home directory of a relocated instance. Omitted for
-	// the default layout, so its entries are unchanged.
+	// the default paths, so its entries are unchanged.
 	Home string `json:"home,omitempty"`
 
 	Component string `json:"component"`

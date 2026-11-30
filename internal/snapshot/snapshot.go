@@ -18,20 +18,20 @@ import (
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 type Engine struct {
 	cfg    *config.Config
-	layout runtime.Layout
+	paths  store.Paths
 	logger *logging.Logger
 }
 
-func New(cfg *config.Config, layout runtime.Layout, logger *logging.Logger) *Engine {
+func New(cfg *config.Config, paths store.Paths, logger *logging.Logger) *Engine {
 	return &Engine{
 		cfg:    cfg,
-		layout: layout,
+		paths:  paths,
 		logger: logger,
 	}
 }
@@ -203,7 +203,7 @@ func (e *Engine) verifyMirrors() error {
 
 	e.logger.Emit(logging.Events.Snapshot.VerificationStarted)
 
-	data, err := state.LoadMirrors(e.layout.MirrorsStateFile)
+	data, err := state.LoadMirrors(e.paths.MirrorsStateFile)
 
 	if err != nil {
 
@@ -312,8 +312,8 @@ func (e *Engine) createTar(ctx context.Context, output string) error {
 	args = append(
 		args,
 		"-C",
-		e.layout.StateDir,
-		filepath.Base(e.layout.MirrorsStateFile),
+		e.paths.StateDir,
+		filepath.Base(e.paths.MirrorsStateFile),
 	)
 
 	cmd := exec.CommandContext(ctx, "tar", args...)

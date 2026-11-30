@@ -67,7 +67,7 @@ func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- domain.Repo) 
 
 	defer close(jobs)
 
-	gists, err := state.ReadInventory(e.layout.GistInventoryFile, domain.KindGist)
+	gists, err := state.ReadInventory(e.paths.GistInventoryFile, domain.KindGist)
 
 	if err != nil {
 
@@ -76,7 +76,7 @@ func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- domain.Repo) 
 
 			e.logger.Emit(
 				logging.Events.Inventory.Missing,
-				logging.WithDetails(map[string]any{"inventory_file": e.layout.GistInventoryFile}),
+				logging.WithDetails(map[string]any{"inventory_file": e.paths.GistInventoryFile}),
 			)
 
 			fmt.Println(
@@ -91,12 +91,12 @@ func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- domain.Repo) 
 		e.logger.Emit(
 			logging.Events.Inventory.ReadFailed,
 			logging.WithError(err),
-			logging.WithDetails(map[string]any{"inventory_file": e.layout.GistInventoryFile}),
+			logging.WithDetails(map[string]any{"inventory_file": e.paths.GistInventoryFile}),
 		)
 
 		return fmt.Errorf(
 			"read gist inventory %s: %w",
-			e.layout.GistInventoryFile,
+			e.paths.GistInventoryFile,
 			err,
 		)
 	}
@@ -105,7 +105,7 @@ func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- domain.Repo) 
 
 		e.logger.Emit(
 			logging.Events.Inventory.Empty,
-			logging.WithDetails(map[string]any{"inventory_file": e.layout.GistInventoryFile}),
+			logging.WithDetails(map[string]any{"inventory_file": e.paths.GistInventoryFile}),
 		)
 
 		fmt.Println(

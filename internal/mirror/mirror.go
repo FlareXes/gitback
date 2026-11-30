@@ -77,7 +77,7 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 
 	askPass, err := e.createAskPassScript()
 	if err != nil {
-		return fmt.Errorf("create askpass script in %s: %w", e.layout.TempDir, err)
+		return fmt.Errorf("create askpass script in %s: %w", e.paths.TempDir, err)
 	}
 
 	defer os.Remove(askPass)
@@ -174,7 +174,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 	askPass, err := e.createAskPassScript()
 	if err != nil {
-		return fmt.Errorf("create askpass script in %s: %w", e.layout.TempDir, err)
+		return fmt.Errorf("create askpass script in %s: %w", e.paths.TempDir, err)
 	}
 
 	defer os.Remove(askPass)

@@ -26,17 +26,17 @@ func (rt *Runtime) fail(def logging.EventDef, err error) error {
 		return err
 	}
 
-	paths := []string{
-		rt.Layout.StateDir,
+	volumes := []string{
+		rt.Paths.StateDir,
 		rt.Config.Storage.MirrorRoot,
 		rt.Config.Snapshot.OutputDirectory,
-		rt.Layout.LogDir,
+		rt.Paths.LogDir,
 	}
 
-	free := make(map[string]uint64, len(paths))
+	free := make(map[string]uint64, len(volumes))
 	var full []string
 
-	for _, p := range paths {
+	for _, p := range volumes {
 		if b, e := filesystem.FreeBytes(p); e == nil {
 			free[p] = b
 		}

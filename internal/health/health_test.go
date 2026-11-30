@@ -9,8 +9,8 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // TestPopulateAssets_cancelledCause_notCountedAsFailed is a regression
@@ -20,17 +20,17 @@ import (
 // repos just needed a normal re-sync.
 func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
-	cfg := config.Default(layout)
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
 
-	if err := os.MkdirAll(layout.StateDir, 0700); err != nil {
+	if err := os.MkdirAll(paths.StateDir, 0700); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 
 	now := time.Now()
 
 	if err := state.SaveMirrors(
-		layout.MirrorsStateFile,
+		paths.MirrorsStateFile,
 		now, now,
 		[]domain.Outcome{
 			{Key: "owner/genuinely-broken", LastSuccess: false, Error: "authentication failed"},
@@ -44,7 +44,7 @@ func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
 	}
 
 	report := &HealthReport{}
-	populateAssets(&cfg, layout, report)
+	populateAssets(&cfg, paths, report)
 
 	if report.Repositories.Failed != 1 {
 		t.Errorf("Failed = %d, want 1 (only the genuine failure)", report.Repositories.Failed)
@@ -62,7 +62,7 @@ func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
 // should.
 func TestUpdateStatus_onlyInterrupted_staysHealthy(t *testing.T) {
 
-	cfg := config.Default(runtime.NewWithRoot(t.TempDir()))
+	cfg := config.Default(store.NewWithRoot(t.TempDir()))
 
 	report := &HealthReport{
 		Repositories: AssetHealth{Total: 2, Interrupted: 2},
