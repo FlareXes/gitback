@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
@@ -87,13 +86,13 @@ func (c *Client) discoverRepositories(ctx context.Context) (DiscoverResult, erro
 
 		fmt.Printf(
 			"[WARN] GitHub token expires on %s (in %d day(s)). Run `gitback init --force` before then.\n",
-			clock.HumanDate(expiresAt), days,
+			domain.HumanDate(expiresAt), days,
 		)
 
 		c.logger.Emit(
 			logging.Events.GitHub.TokenExpiringSoon,
 			logging.WithDetails(map[string]any{
-				"expires_at":     clock.LocalRFC3339(expiresAt),
+				"expires_at":     domain.Wall(expiresAt),
 				"days_remaining": days,
 			}),
 		)

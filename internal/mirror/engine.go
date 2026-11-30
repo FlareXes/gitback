@@ -24,6 +24,9 @@ type Engine struct {
 	// local directory instead of GitHub.
 	remoteURL func(domain.Repo) string
 
+	// now is the clock, replaced in tests.
+	now func() time.Time
+
 	// abort stops the whole run with a cause. Set by Sync; nil when a
 	// worker is exercised directly in a test.
 	abort context.CancelCauseFunc
@@ -40,6 +43,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger) *Engine 
 		token:  token,
 
 		remoteURL: domain.Repo.CloneURL,
+		now:       time.Now,
 	}
 }
 

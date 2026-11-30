@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/domain"
 )
 
@@ -304,7 +303,7 @@ func (l *Logger) Emit(def EventDef, opts ...Option) {
 
 	entry := Entry{
 		SchemaVersion: schemaVersion,
-		Timestamp:     clock.LocalRFC3339Now(),
+		Timestamp:     domain.Wall(time.Now()),
 		Level:         def.Level,
 		RunID:         l.runID,
 		Host:          l.host,

@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/google/go-github/v88/github"
 )
 
@@ -116,7 +116,7 @@ func Diagnose(err error, resp *github.Response) (message string, ok bool) {
 	if status == Expired {
 		return fmt.Sprintf(
 			"GitHub rejected the token: it expired on %s. Generate a new token and run `gitback init --force` (or `gitback init --use-env-token`).",
-			clock.HumanDate(expiresAt),
+			domain.HumanDate(expiresAt),
 		), true
 	}
 

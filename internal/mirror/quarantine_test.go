@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/domain"
 )
 
@@ -135,7 +135,7 @@ func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 // cleaned up, so pin them together.
 func TestCanonicalMirrorName_recognizesWhatQuarantineMirrorProduces(t *testing.T) {
 
-	suffixed := "x.git." + clock.FilenameUTCNow()
+	suffixed := "x.git." + domain.FileStamp(time.Now())
 
 	if got := canonicalMirrorName(suffixed); got != "x.git" {
 		t.Errorf("canonicalMirrorName(%q) = %q, want %q", suffixed, got, "x.git")
@@ -158,7 +158,7 @@ func TestSyncMirror_healthyMirror_clearsStaleQuarantine(t *testing.T) {
 	// Earlier interrupted runs left quarantined copies of it.
 	q := filepath.Join(e.cfg.Mirrors().QuarantineDir(), "repositories", "owner")
 	mkdirAll(t, filepath.Join(q, "x.git"))
-	mkdirAll(t, filepath.Join(q, "x.git."+clock.FilenameUTCNow()))
+	mkdirAll(t, filepath.Join(q, "x.git."+domain.FileStamp(time.Now())))
 
 	// The second sync takes the update path.
 	if err := e.syncMirror(ctx, testRepo); err != nil {
@@ -230,7 +230,7 @@ func TestCountQuarantined_countsEachMirrorOnce(t *testing.T) {
 	cfg, _ := orphanFixture(t, nil)
 	q := cfg.Mirrors().QuarantineDir()
 
-	ts := clock.FilenameUTCNow()
+	ts := domain.FileStamp(time.Now())
 
 	mkdirAll(t, filepath.Join(q, "repositories", "owner", "a.git"))
 	mkdirAll(t, filepath.Join(q, "repositories", "owner", "a.git."+ts)) // second copy of a

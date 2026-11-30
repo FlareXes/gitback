@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
@@ -44,7 +43,7 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 	// a timestamp to the new quarantine path.
 	if _, err := os.Stat(quarantinePath); err == nil {
 
-		quarantinePath += "." + clock.FilenameUTCNow()
+		quarantinePath += "." + domain.FileStamp(e.now())
 	}
 
 	if err := os.Rename(target, quarantinePath); err != nil {

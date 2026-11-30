@@ -24,6 +24,9 @@ type Engine struct {
 	cfg    *config.Config
 	paths  store.Paths
 	logger *logging.Logger
+
+	// now is the clock, replaced in tests.
+	now func() time.Time
 }
 
 func New(cfg *config.Config, paths store.Paths, logger *logging.Logger) *Engine {
@@ -31,6 +34,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger) *Engine 
 		cfg:    cfg,
 		paths:  paths,
 		logger: logger,
+		now:    time.Now,
 	}
 }
 
@@ -60,9 +64,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		)
 	}
 
-	timestamp := time.Now().
-		UTC().
-		Format("2006-01-02T15-04-05Z")
+	timestamp := domain.FileStamp(e.now())
 
 	tarFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, timestamp+".tar")
 	archiveFile := tarFile + ".zst"

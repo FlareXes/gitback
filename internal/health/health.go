@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/mirror"
@@ -19,7 +19,7 @@ import (
 func Generate(cfg *config.Config, paths store.Paths) (*HealthReport, error) {
 
 	report := &HealthReport{
-		GeneratedAt: clock.LocalRFC3339Now(),
+		GeneratedAt: domain.Wall(time.Now()),
 
 		// Optimistic default. updateStatus function downgrades this based on
 		// what the populate* functions below find.

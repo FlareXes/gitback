@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
@@ -381,7 +381,7 @@ func expiryCheck(status ghauth.ExpiryStatus, expiresAt time.Time) Check {
 		return Check{
 			Name:           name,
 			Success:        false,
-			Message:        fmt.Sprintf("token expired on %s", clock.HumanDate(expiresAt)),
+			Message:        fmt.Sprintf("token expired on %s", domain.HumanDate(expiresAt)),
 			Recommendation: "Generate a new token and run `gitback init --force` (or `gitback init --use-env-token`).",
 		}
 
@@ -390,7 +390,7 @@ func expiryCheck(status ghauth.ExpiryStatus, expiresAt time.Time) Check {
 		return Check{
 			Name:           name,
 			Success:        false,
-			Message:        fmt.Sprintf("token expires on %s (in %d day(s))", clock.HumanDate(expiresAt), days),
+			Message:        fmt.Sprintf("token expires on %s (in %d day(s))", domain.HumanDate(expiresAt), days),
 			Recommendation: "Generate a replacement token before this one expires, then run `gitback init --force`.",
 		}
 
@@ -398,7 +398,7 @@ func expiryCheck(status ghauth.ExpiryStatus, expiresAt time.Time) Check {
 		return Check{
 			Name:    name,
 			Success: true,
-			Message: fmt.Sprintf("expires on %s", clock.HumanDate(expiresAt)),
+			Message: fmt.Sprintf("expires on %s", domain.HumanDate(expiresAt)),
 		}
 	}
 }
