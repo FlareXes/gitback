@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // Execute a git command with retry support.
@@ -46,7 +46,7 @@ func (e *Engine) runGit(ctx context.Context, repo string, env []string, args ...
 		// A full disk is not transient: retrying only burns 15s of
 		// backoff per repo and hits the same wall. Fail fast and let
 		// the caller stop the run.
-		if derr := filesystem.ExecDiskFull(err, output, e.cfg.Storage.MirrorRoot); filesystem.IsDiskFull(derr) {
+		if derr := store.ExecDiskFull(err, output, e.cfg.Storage.MirrorRoot); store.IsDiskFull(derr) {
 			return lastOutput, derr
 		}
 

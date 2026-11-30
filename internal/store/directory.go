@@ -1,6 +1,4 @@
-// internal/filesystem/directory.go
-
-package filesystem
+package store
 
 import (
 	"errors"

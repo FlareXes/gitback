@@ -10,7 +10,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 func (e *Engine) syncRepositories(ctx context.Context) ([]domain.Outcome, error) {
@@ -67,7 +67,7 @@ func (e *Engine) dispatchRepositoryJobs(ctx context.Context, jobs chan<- domain.
 
 	defer close(jobs)
 
-	repositories, err := state.ReadInventory(e.paths.RepositoryInventoryFile, domain.KindRepository)
+	repositories, err := store.ReadInventory(e.paths.RepositoryInventoryFile, domain.KindRepository)
 
 	if err != nil {
 

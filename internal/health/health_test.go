@@ -9,7 +9,6 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/state"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -29,7 +28,7 @@ func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
 
 	now := time.Now()
 
-	if err := state.SaveMirrors(
+	if err := store.SaveMirrors(
 		paths.MirrorsStateFile,
 		now, now,
 		[]domain.Outcome{

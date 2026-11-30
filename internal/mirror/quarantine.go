@@ -11,8 +11,8 @@ import (
 	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // quarantineMirror moves a corrupt mirror out of the active mirror tree while
@@ -33,7 +33,7 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 	)
 
 	// Create quarantine directory structure for appropriate resource.
-	if _, err := filesystem.CreateDirectory(
+	if _, err := store.CreateDirectory(
 		filepath.Dir(quarantinePath),
 	); err != nil {
 

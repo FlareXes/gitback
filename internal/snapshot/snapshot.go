@@ -16,9 +16,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -203,7 +201,7 @@ func (e *Engine) verifyMirrors() error {
 
 	e.logger.Emit(logging.Events.Snapshot.VerificationStarted)
 
-	data, err := state.LoadMirrors(e.paths.MirrorsStateFile)
+	data, err := store.LoadMirrors(e.paths.MirrorsStateFile)
 
 	if err != nil {
 
@@ -326,7 +324,7 @@ func (e *Engine) createTar(ctx context.Context, output string) error {
 			return fmt.Errorf("tar interrupted: %w", ctx.Err())
 		}
 
-		return filesystem.ExecDiskFull(
+		return store.ExecDiskFull(
 			fmt.Errorf("tar failed: %s", strings.TrimSpace(string(out))),
 			out,
 			filepath.Dir(output),
@@ -353,7 +351,7 @@ func (e *Engine) compress(ctx context.Context, tarFile string) error {
 			return fmt.Errorf("zstd interrupted: %w", ctx.Err())
 		}
 
-		return filesystem.ExecDiskFull(
+		return store.ExecDiskFull(
 			fmt.Errorf("zstd failed: %s", strings.TrimSpace(string(out))),
 			out,
 			filepath.Dir(tarFile),

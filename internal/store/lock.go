@@ -1,6 +1,4 @@
-// internal/lock/lock.go
-
-package lock
+package store
 
 import (
 	"fmt"
@@ -12,7 +10,7 @@ type Locker struct {
 	path string
 }
 
-func New(path string) *Locker {
+func NewLocker(path string) *Locker {
 	return &Locker{path: path}
 }
 

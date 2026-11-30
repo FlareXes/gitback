@@ -1,6 +1,4 @@
-// internal/state/store.go
-
-package state
+package store
 
 import (
 	"encoding/json"
@@ -11,8 +9,18 @@ import (
 
 	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/filesystem"
 )
+
+// MirrorState is the content of mirrors.json: when the last sync ran and
+// how each repo's sync went. `gitback health` reads it back.
+type MirrorState struct {
+	GeneratedAt     string `json:"generated_at"`
+	SyncStartedAt   string `json:"sync_started_at,omitempty"`
+	SyncCompletedAt string `json:"sync_completed_at,omitempty"`
+
+	Repositories []domain.Outcome `json:"repositories"`
+	Gists        []domain.Outcome `json:"gists"`
+}
 
 func SaveMirrors(
 	path string,
@@ -30,7 +38,7 @@ func SaveMirrors(
 		Gists:           gists,
 	}
 
-	return filesystem.AtomicWriteFile(
+	return AtomicWriteFile(
 		path,
 		0600,
 		func(w io.Writer) error {

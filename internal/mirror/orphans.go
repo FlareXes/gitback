@@ -17,7 +17,6 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/state"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -199,7 +198,7 @@ func findCategory(
 	quarantineRoot string,
 ) (live []string, quarantined []string, err error) {
 
-	listed, err := state.ReadInventory(inventoryFile, kind)
+	listed, err := store.ReadInventory(inventoryFile, kind)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil, nil

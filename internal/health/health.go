@@ -13,7 +13,6 @@ import (
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/mirror"
-	"github.com/flarexes/gitback/internal/state"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -51,7 +50,7 @@ func Generate(cfg *config.Config, paths store.Paths) (*HealthReport, error) {
 
 func populateAssets(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
-	data, err := state.LoadMirrors(paths.MirrorsStateFile)
+	data, err := store.LoadMirrors(paths.MirrorsStateFile)
 	if err != nil {
 
 		if errors.Is(err, os.ErrNotExist) {

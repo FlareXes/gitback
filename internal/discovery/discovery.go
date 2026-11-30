@@ -8,7 +8,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 	"github.com/google/go-github/v88/github"
 )
 
@@ -29,7 +29,7 @@ func (c *Client) Discover(ctx context.Context) error {
 	repoCount := len(result.Repos)
 
 	// Save the repositories to the inventory file
-	if err := state.WriteInventory(
+	if err := store.WriteInventory(
 		c.paths.RepositoryInventoryFile,
 		result.Repos,
 	); err != nil {
@@ -54,7 +54,7 @@ func (c *Client) Discover(ctx context.Context) error {
 		gistCount = len(result.Repos)
 
 		// Save the gists to the inventory file
-		if err := state.WriteInventory(
+		if err := store.WriteInventory(
 			c.paths.GistInventoryFile,
 			result.Repos,
 		); err != nil {

@@ -10,7 +10,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 func (e *Engine) syncGists(ctx context.Context) ([]domain.Outcome, error) {
@@ -67,7 +67,7 @@ func (e *Engine) dispatchGistJobs(ctx context.Context, jobs chan<- domain.Repo) 
 
 	defer close(jobs)
 
-	gists, err := state.ReadInventory(e.paths.GistInventoryFile, domain.KindGist)
+	gists, err := store.ReadInventory(e.paths.GistInventoryFile, domain.KindGist)
 
 	if err != nil {
 

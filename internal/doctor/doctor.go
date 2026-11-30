@@ -16,7 +16,6 @@ import (
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/ownership"
 	"github.com/flarexes/gitback/internal/store"
 	"github.com/google/go-github/v88/github"
 )
@@ -311,7 +310,7 @@ func checkDirectory(name, path string) Check {
 // checkOwnership fails when dir's ownership marker names another instance.
 func checkOwnership(name, dir string, paths store.Paths) Check {
 
-	err := ownership.Check(dir, paths.ConfigFile)
+	err := store.CheckOwner(dir, paths.ConfigFile)
 	if err == nil {
 		return Check{Name: name, Success: true}
 	}
@@ -321,7 +320,7 @@ func checkOwnership(name, dir string, paths store.Paths) Check {
 		Success: false,
 		Message: err.Error(),
 		Recommendation: "Point this instance at a directory it owns, or delete the " +
-			ownership.MarkerName + " file if the other instance is retired.",
+			store.OwnerMarkerName + " file if the other instance is retired.",
 	}
 }
 

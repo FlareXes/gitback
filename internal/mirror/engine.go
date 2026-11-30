@@ -9,9 +9,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -87,7 +85,7 @@ func (e *Engine) Sync(parent context.Context) error {
 	syncCompletedAt := time.Now()
 
 	// Save each repo's outcome (success or failure) to mirrors.json
-	if err := state.SaveMirrors(
+	if err := store.SaveMirrors(
 		e.paths.MirrorsStateFile,
 		syncStartedAt,
 		syncCompletedAt,
@@ -104,7 +102,7 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	// A disk-full abort is a failure, not an interruption: keep it
 	// visible instead of letting it read as a plain cancellation.
-	if cause := context.Cause(ctx); filesystem.IsDiskFull(cause) {
+	if cause := context.Cause(ctx); store.IsDiskFull(cause) {
 		return fmt.Errorf("sync stopped: %w", cause)
 	}
 

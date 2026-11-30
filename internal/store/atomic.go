@@ -1,6 +1,4 @@
-// internal/filesystem/atomic.go
-
-package filesystem
+package store
 
 import (
 	"fmt"
@@ -13,7 +11,7 @@ import (
 // atomic rename.
 //
 // The temporary file is created in the destination directory to ensure
-// the rename operation is atomic on the same filesystem.
+// the rename operation is atomic on the same
 //
 // On success, the destination file is either completely replaced or left
 // untouched if an error occurs.

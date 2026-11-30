@@ -10,9 +10,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
-	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -37,7 +35,7 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 		}
 	}
 
-	if err := state.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
+	if err := store.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -60,7 +58,7 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 
 	err = New(&cfg, paths, logger).Create(context.Background(), false)
 
-	if !filesystem.IsDiskFull(err) {
+	if !store.IsDiskFull(err) {
 		t.Errorf("Create() error = %v, want a disk-full error", err)
 	}
 

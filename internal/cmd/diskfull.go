@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // fail records a command failure and returns the error to hand back.
@@ -21,7 +21,7 @@ import (
 // accounting intact.
 func (rt *Runtime) fail(def logging.EventDef, err error) error {
 
-	if !filesystem.IsDiskFull(err) {
+	if !store.IsDiskFull(err) {
 		rt.Logger.Emit(def, logging.WithError(err))
 		return err
 	}
@@ -37,10 +37,10 @@ func (rt *Runtime) fail(def logging.EventDef, err error) error {
 	var full []string
 
 	for _, p := range volumes {
-		if b, e := filesystem.FreeBytes(p); e == nil {
+		if b, e := store.FreeBytes(p); e == nil {
 			free[p] = b
 		}
-		if filesystem.VolumeFull(p) {
+		if store.VolumeFull(p) {
 			full = append(full, p)
 		}
 	}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/state"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -45,7 +44,7 @@ func orphanFixture(t *testing.T, repoInventory []string) (*config.Config, store.
 	}
 
 	if repoInventory != nil {
-		if err := state.WriteInventory(paths.RepositoryInventoryFile, inventoryOf(t, domain.KindRepository, repoInventory...)); err != nil {
+		if err := store.WriteInventory(paths.RepositoryInventoryFile, inventoryOf(t, domain.KindRepository, repoInventory...)); err != nil {
 			t.Fatalf("setup: %v", err)
 		}
 	}
@@ -141,7 +140,7 @@ func TestFindOrphans_backupGistsDisabled_ignoresGists(t *testing.T) {
 	cfg, paths := orphanFixture(t, nil)
 	cfg.GitHub.BackupGists = false
 
-	if err := state.WriteInventory(paths.GistInventoryFile, inventoryOf(t, domain.KindGist, "https://gist.github.com/listed.git")); err != nil {
+	if err := store.WriteInventory(paths.GistInventoryFile, inventoryOf(t, domain.KindGist, "https://gist.github.com/listed.git")); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	mkdirAll(t, filepath.Join(cfg.GistMirrorRoot(), "unlisted.git"))

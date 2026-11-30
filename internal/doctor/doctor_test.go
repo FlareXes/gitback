@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flarexes/gitback/internal/ownership"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -52,11 +51,11 @@ func TestCheckOwnership_reportsForeignOwnerWithoutClaiming(t *testing.T) {
 	if c := checkOwnership("mirror ownership", dir, paths); !c.Success {
 		t.Fatalf("unowned directory flagged: %s", c.Message)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ownership.MarkerName)); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, store.OwnerMarkerName)); err == nil {
 		t.Fatal("doctor created a marker")
 	}
 
-	if err := ownership.Claim(dir, "/srv/other/config.toml"); err != nil {
+	if err := store.ClaimOwner(dir, "/srv/other/config.toml"); err != nil {
 		t.Fatal(err)
 	}
 	c := checkOwnership("mirror ownership", dir, paths)
@@ -64,7 +63,7 @@ func TestCheckOwnership_reportsForeignOwnerWithoutClaiming(t *testing.T) {
 		t.Fatalf("foreign owner not reported usefully: %+v", c)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, ownership.MarkerName), []byte(paths.ConfigFile+"\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, store.OwnerMarkerName), []byte(paths.ConfigFile+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if c := checkOwnership("mirror ownership", dir, paths); !c.Success {

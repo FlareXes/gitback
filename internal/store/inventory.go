@@ -1,6 +1,4 @@
-// internal/state/inventory.go
-
-package state
+package store
 
 import (
 	"bufio"
@@ -10,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/filesystem"
 )
 
 // An inventory file is the list of repos `gitback discover` found, one
@@ -20,7 +17,7 @@ import (
 // WriteInventory replaces the inventory file with repos, one clone URL each.
 func WriteInventory(path string, repos []domain.Repo) error {
 
-	return filesystem.AtomicWriteFile(
+	return AtomicWriteFile(
 		path,
 		0600,
 		func(w io.Writer) error {

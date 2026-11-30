@@ -11,7 +11,6 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/ownership"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -58,7 +57,7 @@ func TestClaimStorage_secondInstanceIsRefusedBeforeAnyWork(t *testing.T) {
 	// Refused means untouched: only the marker exists in each directory.
 	for _, dir := range []string{mirrors, snaps} {
 		entries, _ := os.ReadDir(dir)
-		if len(entries) != 1 || entries[0].Name() != ownership.MarkerName {
+		if len(entries) != 1 || entries[0].Name() != store.OwnerMarkerName {
 			t.Errorf("%s contains %v, want only the marker", dir, entries)
 		}
 	}

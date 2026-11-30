@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/flarexes/gitback/internal/config"
-	"github.com/flarexes/gitback/internal/lock"
 	"github.com/flarexes/gitback/internal/store"
 )
 
@@ -160,7 +159,7 @@ func TestTwoHomesHoldTheirLocksAtOnce(t *testing.T) {
 		if err := l.EnsureDirs(); err != nil {
 			t.Fatal(err)
 		}
-		unlock, err := lock.New(l.LockFile).Acquire()
+		unlock, err := store.NewLocker(l.LockFile).Acquire()
 		if err != nil {
 			t.Fatalf("home %s could not lock while the other is held: %v", n, err)
 		}

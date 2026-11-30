@@ -1,6 +1,4 @@
-// internal/filesystem/diskfull.go
-
-package filesystem
+package store
 
 import (
 	"bytes"

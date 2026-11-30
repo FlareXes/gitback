@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/filesystem"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // SyncFunc brings one repo's mirror up to date.
@@ -39,7 +39,7 @@ func buildOutcome(key string, err error) domain.Outcome {
 	// moment. Disk-full is checked first: it is a real failure.
 	cause := domain.Cause("")
 	switch {
-	case filesystem.IsDiskFull(err):
+	case store.IsDiskFull(err):
 		cause = domain.CauseDiskFull
 	case isCancelled(err):
 		cause = domain.CauseCancelled
@@ -68,7 +68,7 @@ func (e *Engine) worker(
 		err := syncFn(ctx, repo)
 
 		// First disk-full wins; later calls are no-ops.
-		if filesystem.IsDiskFull(err) && e.abort != nil {
+		if store.IsDiskFull(err) && e.abort != nil {
 			e.abort(err)
 		}
 

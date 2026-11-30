@@ -10,11 +10,8 @@ import (
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/discovery"
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/filesystem"
-	"github.com/flarexes/gitback/internal/lock"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/mirror"
-	"github.com/flarexes/gitback/internal/ownership"
 	"github.com/flarexes/gitback/internal/snapshot"
 	"github.com/flarexes/gitback/internal/store"
 )
@@ -53,7 +50,7 @@ func prepareRuntime() (*Runtime, error) {
 	// Mirror/snapshot dirs are user-configured, so they're ensured here
 	// rather than inside paths.EnsureDirs().
 	for _, dir := range []string{cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory} {
-		if _, err := filesystem.CreateDirectory(dir); err != nil {
+		if _, err := store.CreateDirectory(dir); err != nil {
 			return nil, err
 		}
 	}
@@ -71,7 +68,7 @@ func prepareRuntime() (*Runtime, error) {
 }
 
 func withLock(logger *logging.Logger, lockFile string, fn func() error) error {
-	locker := lock.New(lockFile)
+	locker := store.NewLocker(lockFile)
 
 	unlock, err := locker.Acquire()
 	if err != nil {
@@ -97,12 +94,12 @@ func withLock(logger *logging.Logger, lockFile string, fn func() error) error {
 // before any command writes to them.
 func (rt *Runtime) claimStorage() error {
 	for _, dir := range []string{rt.Config.Storage.MirrorRoot, rt.Config.Snapshot.OutputDirectory} {
-		err := ownership.Claim(dir, rt.Paths.ConfigFile)
+		err := store.ClaimOwner(dir, rt.Paths.ConfigFile)
 		if err == nil {
 			continue
 		}
 
-		var conflict *ownership.ConflictError
+		var conflict *store.OwnerConflictError
 		if !errors.As(err, &conflict) {
 			return rt.fail(logging.Events.Filesystem.OwnershipFailed, err)
 		}
