@@ -59,7 +59,7 @@ func printSyncSummary(label string, outcomes []domain.Outcome) {
 // orphan detection all go through RelPath, so they cannot disagree about
 // where a mirror lives.
 func (e *Engine) mirrorPath(repo domain.Repo) string {
-	return filepath.Join(e.cfg.Storage.MirrorRoot, repo.RelPath())
+	return e.cfg.Mirrors().Live(repo)
 }
 
 // cloneMirror clones repo into its mirror path.

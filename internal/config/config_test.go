@@ -153,8 +153,8 @@ func TestQuarantineDir_isInsideMirrorRoot(t *testing.T) {
 
 		cfg := Config{Storage: StorageConfig{MirrorRoot: root}}
 
-		if want := filepath.Join(root, "quarantine"); cfg.QuarantineDir() != want {
-			t.Errorf("mirror_root %q: QuarantineDir() = %q, want %q", root, cfg.QuarantineDir(), want)
+		if want := filepath.Join(root, "quarantine"); cfg.Mirrors().QuarantineDir() != want {
+			t.Errorf("mirror_root %q: QuarantineDir() = %q, want %q", root, cfg.Mirrors().QuarantineDir(), want)
 		}
 	}
 }

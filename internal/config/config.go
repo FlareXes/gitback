@@ -53,29 +53,11 @@ type LoggingConfig struct {
 	MinKeep int `mapstructure:"min_keep"`
 }
 
-// RepositoryMirrorRoot, GistMirrorRoot, and QuarantineDir are DERIVED from
-// the user-configured MirrorRoot. They are fixed GitBack conventions, not
-// separate settings.
-func (c Config) RepositoryMirrorRoot() string {
-	return filepath.Join(c.Storage.MirrorRoot, "repositories")
-}
-
-func (c Config) GistMirrorRoot() string {
-	return filepath.Join(c.Storage.MirrorRoot, "gists")
-}
-
-// QuarantineDir holds mirrors that failed validation. It lives inside
-// MirrorRoot, beside "repositories" and "gists", for two reasons: quarantining
-// is a rename, which only works within one filesystem, and a location derived
-// from MirrorRoot's parent depends on guessing what that parent is.
-//
-// Invariant: MirrorRoot is not "all mirrors". Only its "repositories" and
-// "gists" subdirectories are. Everything that scans MirrorRoot (orphan
-// detection, health) and the snapshot archive must read those two
-// subdirectories and nothing else; anything new that walks MirrorRoot must
-// do the same, or quarantined copies will be mistaken for live mirrors.
-func (c Config) QuarantineDir() string {
-	return filepath.Join(c.Storage.MirrorRoot, "quarantine")
+// Mirrors is the mirror tree under the user-configured MirrorRoot. The
+// per-kind and quarantine directories are fixed GitBack conventions derived
+// from it, not separate settings; store.MirrorTree defines them.
+func (c Config) Mirrors() store.MirrorTree {
+	return store.MirrorTree{Root: c.Storage.MirrorRoot}
 }
 
 // Default returns the default configuration, given a resolved Paths so

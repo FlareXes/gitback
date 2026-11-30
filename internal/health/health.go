@@ -336,7 +336,7 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 			report.Recommendations,
 			fmt.Sprintf(
 				"run `gitback sync` for automatic recovery; if mirrors remain quarantined afterwards, inspect them manually at %s",
-				cfg.QuarantineDir(),
+				cfg.Mirrors().QuarantineDir(),
 			),
 		)
 	}
@@ -360,7 +360,7 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 			report.Recommendations,
 			fmt.Sprintf(
 				"%d quarantined mirror(s) are no longer in the inventory and cannot be recovered automatically; inspect them in %s and remove them if unneeded",
-				n, cfg.QuarantineDir(),
+				n, cfg.Mirrors().QuarantineDir(),
 			),
 		)
 	}
@@ -393,7 +393,7 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 				report.Recommendations,
 				fmt.Sprintf(
 					"gist backup is disabled, but %d existing gist mirror(s) remain at %s; gitback will not update or remove them.",
-					count, cfg.GistMirrorRoot(),
+					count, cfg.Mirrors().KindDir(domain.KindGist),
 				),
 			)
 		}

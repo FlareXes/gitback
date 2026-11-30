@@ -281,8 +281,8 @@ func (e *Engine) createTar(ctx context.Context, output string) error {
 	args := []string{"-cf", output, "-C", parent}
 
 	for _, dir := range []string{
-		e.cfg.RepositoryMirrorRoot(),
-		e.cfg.GistMirrorRoot(),
+		e.cfg.Mirrors().KindDir(domain.KindRepository),
+		e.cfg.Mirrors().KindDir(domain.KindGist),
 	} {
 
 		_, err := os.Stat(dir)

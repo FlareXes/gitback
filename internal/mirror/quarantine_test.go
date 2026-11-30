@@ -23,7 +23,7 @@ var testRepo = domain.Repo{Kind: domain.KindRepository, Owner: "owner", Name: "x
 func quarantineNames(t *testing.T, e *Engine, owner string) []string {
 	t.Helper()
 
-	entries, err := os.ReadDir(filepath.Join(e.cfg.QuarantineDir(), "repositories", owner))
+	entries, err := os.ReadDir(filepath.Join(e.cfg.Mirrors().QuarantineDir(), "repositories", owner))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -105,7 +105,7 @@ func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 	cfg, paths := orphanFixture(t, nil)
 	e := New(cfg, paths, nil)
 
-	q := filepath.Join(cfg.QuarantineDir(), "repositories")
+	q := filepath.Join(cfg.Mirrors().QuarantineDir(), "repositories")
 
 	for _, name := range []string{
 		"owner/x.git",                      // plain copy
@@ -156,7 +156,7 @@ func TestSyncMirror_healthyMirror_clearsStaleQuarantine(t *testing.T) {
 	}
 
 	// Earlier interrupted runs left quarantined copies of it.
-	q := filepath.Join(e.cfg.QuarantineDir(), "repositories", "owner")
+	q := filepath.Join(e.cfg.Mirrors().QuarantineDir(), "repositories", "owner")
 	mkdirAll(t, filepath.Join(q, "x.git"))
 	mkdirAll(t, filepath.Join(q, "x.git."+clock.FilenameUTCNow()))
 
@@ -211,7 +211,7 @@ func TestSyncMirror_recovery_leavesNoQuarantineBehind(t *testing.T) {
 
 	// An earlier run already quarantined this mirror, so the new copy will
 	// get a timestamp suffix and two copies will exist.
-	mkdirAll(t, filepath.Join(e.cfg.QuarantineDir(), "repositories", "owner", "x.git"))
+	mkdirAll(t, filepath.Join(e.cfg.Mirrors().QuarantineDir(), "repositories", "owner", "x.git"))
 
 	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("sync should recover the corrupt mirror: %v", err)
@@ -228,7 +228,7 @@ func TestSyncMirror_recovery_leavesNoQuarantineBehind(t *testing.T) {
 func TestCountQuarantined_countsEachMirrorOnce(t *testing.T) {
 
 	cfg, _ := orphanFixture(t, nil)
-	q := cfg.QuarantineDir()
+	q := cfg.Mirrors().QuarantineDir()
 
 	ts := clock.FilenameUTCNow()
 

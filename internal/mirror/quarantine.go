@@ -27,10 +27,7 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
 	// The quarantine tree mirrors the live tree, so the same RelPath
 	// that locates the live mirror locates its quarantined copy.
-	quarantinePath := filepath.Join(
-		e.cfg.QuarantineDir(),
-		repo.RelPath(),
-	)
+	quarantinePath := e.cfg.Mirrors().Quarantined(repo)
 
 	// Create quarantine directory structure for appropriate resource.
 	if _, err := store.CreateDirectory(
@@ -77,12 +74,12 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 // quarantines.
 func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 
-	relative := repo.RelPath()
+	quarantined := e.cfg.Mirrors().Quarantined(repo)
 
 	// All copies of one mirror sit side by side in the same directory,
 	// so a single directory listing finds every one of them.
-	dir := filepath.Join(e.cfg.QuarantineDir(), filepath.Dir(relative))
-	base := filepath.Base(relative)
+	dir := filepath.Dir(quarantined)
+	base := filepath.Base(quarantined)
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -138,7 +135,7 @@ func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 // error is returned alongside the partial result.
 func CountQuarantined(cfg *config.Config) (repositories int, gists int, err error) {
 
-	root := cfg.QuarantineDir()
+	root := cfg.Mirrors().QuarantineDir()
 
 	var errs []error
 

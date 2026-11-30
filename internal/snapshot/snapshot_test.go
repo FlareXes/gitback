@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
 )
@@ -98,15 +99,15 @@ func TestCreateTar_archivesOnlyMirrorData(t *testing.T) {
 
 			// Written to disk: [path on disk] -> [member name expected in the archive, "" if none]
 			files := map[string]string{
-				filepath.Join(cfg.RepositoryMirrorRoot(), "acme", "api.git", "HEAD"):        base + "/repositories/acme/api.git/HEAD",
-				filepath.Join(cfg.RepositoryMirrorRoot(), "quarantine", "tool.git", "HEAD"): base + "/repositories/quarantine/tool.git/HEAD",
+				filepath.Join(cfg.Mirrors().KindDir(domain.KindRepository), "acme", "api.git", "HEAD"):        base + "/repositories/acme/api.git/HEAD",
+				filepath.Join(cfg.Mirrors().KindDir(domain.KindRepository), "quarantine", "tool.git", "HEAD"): base + "/repositories/quarantine/tool.git/HEAD",
 				paths.MirrorsStateFile: stateFile,
 
-				filepath.Join(cfg.QuarantineDir(), "repositories", "acme", "broken.git", "HEAD"): "",
-				filepath.Join(cfg.Storage.MirrorRoot, ".gitback-owner"):                          "",
+				filepath.Join(cfg.Mirrors().QuarantineDir(), "repositories", "acme", "broken.git", "HEAD"): "",
+				filepath.Join(cfg.Storage.MirrorRoot, ".gitback-owner"):                                    "",
 			}
 			if withGists {
-				files[filepath.Join(cfg.GistMirrorRoot(), "abc123.git", "HEAD")] = base + "/gists/abc123.git/HEAD"
+				files[filepath.Join(cfg.Mirrors().KindDir(domain.KindGist), "abc123.git", "HEAD")] = base + "/gists/abc123.git/HEAD"
 			}
 
 			for path := range files {

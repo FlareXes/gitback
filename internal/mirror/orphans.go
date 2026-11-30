@@ -241,7 +241,7 @@ func FindOrphans(cfg *config.Config, paths store.Paths) (Orphans, error) {
 		domain.KindRepository,
 		paths.RepositoryInventoryFile,
 		cfg.Storage.MirrorRoot,
-		cfg.QuarantineDir(),
+		cfg.Mirrors().QuarantineDir(),
 	)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("repositories: %w", err))
@@ -255,7 +255,7 @@ func FindOrphans(cfg *config.Config, paths store.Paths) (Orphans, error) {
 			domain.KindGist,
 			paths.GistInventoryFile,
 			cfg.Storage.MirrorRoot,
-			cfg.QuarantineDir(),
+			cfg.Mirrors().QuarantineDir(),
 		)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("gists: %w", err))
