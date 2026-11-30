@@ -11,31 +11,29 @@ import (
 	"testing"
 
 	"github.com/flarexes/gitback/internal/domain"
-	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
 )
 
 // TestWorker_cancelledError_setsCancelledCause: a syncFn returning
 // a context-cancellation error must produce an Asset with
 // Cause == CauseCancelled, not just LastSuccess=false indistinguishable
 // from a real failure.
-func TestBuildAsset_cancelledError_setsCancelledCause(t *testing.T) {
+func TestBuildOutcome_cancelledError_setsCancelledCause(t *testing.T) {
 
-	got := buildAsset("owner/repo", context.Canceled)
+	got := buildOutcome("owner/repo", context.Canceled)
 
 	if got.LastSuccess {
 		t.Error("LastSuccess = true, want false for a cancelled sync")
 	}
-	if got.Cause != logging.CauseCancelled {
-		t.Errorf("Cause = %q, want %q", got.Cause, logging.CauseCancelled)
+	if got.Cause != domain.CauseCancelled {
+		t.Errorf("Cause = %q, want %q", got.Cause, domain.CauseCancelled)
 	}
 }
 
-// TestBuildAsset_genuineError_leavesCauseEmpty confirms an ordinary,
+// TestBuildOutcome_genuineError_leavesCauseEmpty confirms an ordinary,
 // unclassified failure is never mislabeled as cancelled.
-func TestBuildAsset_genuineError_leavesCauseEmpty(t *testing.T) {
+func TestBuildOutcome_genuineError_leavesCauseEmpty(t *testing.T) {
 
-	got := buildAsset("owner/repo", errors.New("authentication failed"))
+	got := buildOutcome("owner/repo", errors.New("authentication failed"))
 
 	if got.LastSuccess {
 		t.Error("LastSuccess = true, want false for a genuine failure")
@@ -45,11 +43,11 @@ func TestBuildAsset_genuineError_leavesCauseEmpty(t *testing.T) {
 	}
 }
 
-// TestBuildAsset_success_marksHealthyWithNoCause confirms a
+// TestBuildOutcome_success_marksHealthyWithNoCause confirms a
 // successful sync carries no Cause or Error at all.
-func TestBuildAsset_success_marksHealthyWithNoCause(t *testing.T) {
+func TestBuildOutcome_success_marksHealthyWithNoCause(t *testing.T) {
 
-	got := buildAsset("owner/repo", nil)
+	got := buildOutcome("owner/repo", nil)
 
 	if !got.LastSuccess {
 		t.Error("LastSuccess = false, want true for a successful sync")
@@ -62,10 +60,10 @@ func TestBuildAsset_success_marksHealthyWithNoCause(t *testing.T) {
 	}
 }
 
-func TestBuildAsset_diskFullIsFailureNotInterruption(t *testing.T) {
-	a := buildAsset("org/repo", fmt.Errorf("clone: %w", syscall.ENOSPC))
+func TestBuildOutcome_diskFullIsFailureNotInterruption(t *testing.T) {
+	a := buildOutcome("org/repo", fmt.Errorf("clone: %w", syscall.ENOSPC))
 
-	if a.LastSuccess || a.Cause != logging.CauseDiskFull {
+	if a.LastSuccess || a.Cause != domain.CauseDiskFull {
 		t.Errorf("got %+v, want failed asset with cause disk_full", a)
 	}
 }
@@ -81,7 +79,7 @@ func TestWorker_syncsEachJobExactlyOnce(t *testing.T) {
 	syncFn := func(context.Context, domain.Repo) error { calls++; return nil }
 
 	jobs := make(chan domain.Repo, 1)
-	results := make(chan state.Asset, 1)
+	results := make(chan domain.Outcome, 1)
 	jobs <- domain.Repo{Kind: domain.KindRepository, Owner: "owner", Name: "repo"}
 	close(jobs)
 
@@ -105,7 +103,7 @@ func TestWorker_diskFullAbortsRun(t *testing.T) {
 	syncFn := func(context.Context, domain.Repo) error { return full }
 
 	jobs := make(chan domain.Repo, 1)
-	results := make(chan state.Asset, 1)
+	results := make(chan domain.Outcome, 1)
 	jobs <- domain.Repo{Kind: domain.KindRepository, Owner: "owner", Name: "repo"}
 	close(jobs)
 

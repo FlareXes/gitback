@@ -32,7 +32,7 @@ type AssetHealth struct {
 	Failed  int `json:"failed"`
 
 	// Interrupted counts assets whose last sync attempt was cancelled
-	// (state.Asset.Cause == logging.CauseCancelled) rather than
+	// (domain.Outcome.Cause == domain.CauseCancelled) rather than
 	// genuinely failed. Deliberately excluded from Failed and from
 	// updateStatus's warning trigger — nothing is actually wrong; the
 	// next sync will simply retry them.

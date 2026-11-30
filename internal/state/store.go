@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/clock"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 )
 
@@ -17,8 +18,8 @@ func SaveMirrors(
 	path string,
 	syncStartedAt time.Time,
 	syncCompletedAt time.Time,
-	repositories []Asset,
-	gists []Asset,
+	repositories []domain.Outcome,
+	gists []domain.Outcome,
 ) error {
 
 	data := MirrorState{

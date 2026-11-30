@@ -2,6 +2,8 @@
 
 package logging
 
+import "github.com/flarexes/gitback/internal/domain"
+
 // schemaVersion is bumped whenever Entry's field set or meaning
 // changes in a way a log consumer (SIEM, dashboard, AI pipeline) needs
 // to know about. Every entry carries it, so historical logs stay
@@ -39,32 +41,6 @@ const (
 	ComponentFilesystem   = "filesystem"
 	ComponentDoctor       = "doctor"
 	ComponentLogRetention = "log_retention"
-)
-
-// Cause is a small, fixed taxonomy of failure categories. Unlike Error
-// (the raw, free-text message from whatever failed), Cause is
-// machine-parseable and stable across versions and locales — this is
-// what a SIEM rule or an AI triage pipeline should key off, not
-// string-matching Error text.
-//
-// Only set Cause when a call site genuinely knows the category for
-// certain. Leaving it empty is correct when the failure hasn't been
-// classified — never guess.
-type Cause string
-
-const (
-	CauseAuthFailure      Cause = "auth_failure"
-	CauseNetworkError     Cause = "network_error"
-	CausePermissionDenied Cause = "permission_denied"
-	CauseDiskFull         Cause = "disk_full"
-	CauseCorruption       Cause = "corruption"
-	CauseNotFound         Cause = "not_found"
-	CauseAlreadyExists    Cause = "already_exists"
-	CauseTimeout          Cause = "timeout"
-	CauseCancelled        Cause = "cancelled"
-	CauseConfigInvalid    Cause = "config_invalid"
-	CauseLockHeld         Cause = "lock_held"
-	CauseChecksumMismatch Cause = "checksum_mismatch"
 )
 
 // EventDef is the single declaration point for one kind of log entry.
@@ -133,7 +109,7 @@ type Entry struct {
 
 	// --- Diagnosis: the "why" and "how to fix" ---
 
-	Cause Cause `json:"cause,omitempty"`
+	Cause domain.Cause `json:"cause,omitempty"`
 
 	// Error is the raw, free-text message from whatever underlying
 	// operation failed — supplementary detail for deeper analysis.

@@ -11,7 +11,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/config"
-	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/mirror"
 	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
@@ -82,7 +82,7 @@ func populateAssets(cfg *config.Config, layout runtime.Layout, report *HealthRep
 		switch {
 		case repo.LastSuccess:
 			report.Repositories.Healthy++
-		case repo.Cause == logging.CauseCancelled:
+		case repo.Cause == domain.CauseCancelled:
 			report.Repositories.Interrupted++
 		default:
 			report.Repositories.Failed++
@@ -98,7 +98,7 @@ func populateAssets(cfg *config.Config, layout runtime.Layout, report *HealthRep
 			switch {
 			case gist.LastSuccess:
 				report.Gists.Healthy++
-			case gist.Cause == logging.CauseCancelled:
+			case gist.Cause == domain.CauseCancelled:
 				report.Gists.Interrupted++
 			default:
 				report.Gists.Failed++

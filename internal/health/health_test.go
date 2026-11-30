@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
-	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/runtime"
 	"github.com/flarexes/gitback/internal/state"
 )
@@ -32,11 +32,11 @@ func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
 	if err := state.SaveMirrors(
 		layout.MirrorsStateFile,
 		now, now,
-		[]state.Asset{
-			{Name: "owner/genuinely-broken", LastSuccess: false, Error: "authentication failed"},
-			{Name: "owner/interrupted-one", LastSuccess: false, Cause: logging.CauseCancelled, Error: "context canceled"},
-			{Name: "owner/interrupted-two", LastSuccess: false, Cause: logging.CauseCancelled, Error: "context canceled"},
-			{Name: "owner/healthy", LastSuccess: true},
+		[]domain.Outcome{
+			{Key: "owner/genuinely-broken", LastSuccess: false, Error: "authentication failed"},
+			{Key: "owner/interrupted-one", LastSuccess: false, Cause: domain.CauseCancelled, Error: "context canceled"},
+			{Key: "owner/interrupted-two", LastSuccess: false, Cause: domain.CauseCancelled, Error: "context canceled"},
+			{Key: "owner/healthy", LastSuccess: true},
 		},
 		nil,
 	); err != nil {

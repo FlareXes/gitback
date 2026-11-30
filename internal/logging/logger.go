@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/clock"
+	"github.com/flarexes/gitback/internal/domain"
 )
 
 type Logger struct {
@@ -268,10 +269,10 @@ func WithError(err error) Option {
 	}
 }
 
-// WithCause classifies the failure into one of the fixed Cause
+// WithCause classifies the failure into one of the fixed domain.Cause
 // categories. Only use when the call site genuinely knows the
 // category for certain — never guess.
-func WithCause(cause Cause) Option {
+func WithCause(cause domain.Cause) Option {
 	return func(e *Entry) { e.Cause = cause }
 }
 

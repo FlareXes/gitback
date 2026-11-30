@@ -40,7 +40,7 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 			e.logger.Emit(
 				logging.Events.Mirror.FsckInterrupted,
 				logging.WithAsset(repoName),
-				logging.WithCause(logging.CauseCancelled),
+				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
 		}
@@ -58,7 +58,7 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 			logging.Events.Mirror.FsckFailed,
 			logging.WithAsset(repoName),
 			logging.WithError(fsckErr),
-			logging.WithCause(logging.CauseCorruption),
+			logging.WithCause(domain.CauseCorruption),
 		)
 
 		return fsckErr

@@ -67,7 +67,7 @@ func (e *Engine) Sync(parent context.Context) error {
 	}
 
 	// Sync Gists
-	var gists []state.Asset
+	var gists []domain.Outcome
 
 	// Skip the gist phase entirely if repos were already interrupted —
 	// starting a new phase after cancellation just repeats the burst.
@@ -86,7 +86,7 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	syncCompletedAt := time.Now()
 
-	// Save assets metadata such URL with their failed/success status
+	// Save each repo's outcome (success or failure) to mirrors.json
 	if err := state.SaveMirrors(
 		e.layout.MirrorsStateFile,
 		syncStartedAt,
@@ -119,11 +119,11 @@ func (e *Engine) Sync(parent context.Context) error {
 
 func (e *Engine) logSyncSummary(
 	syncStartedAt time.Time,
-	repositories []state.Asset,
-	gists []state.Asset,
+	repositories []domain.Outcome,
+	gists []domain.Outcome,
 ) {
-	repoHealthy, repoInterrupted, repoFailed := summarizeAssets(repositories)
-	gistHealthy, gistInterrupted, gistFailed := summarizeAssets(gists)
+	repoHealthy, repoInterrupted, repoFailed := summarizeOutcomes(repositories)
+	gistHealthy, gistInterrupted, gistFailed := summarizeOutcomes(gists)
 
 	e.logger.Emit(
 		logging.Events.Sync.Summary,
@@ -143,15 +143,15 @@ func (e *Engine) logSyncSummary(
 	)
 }
 
-// summarizeAssets buckets assets into healthy/interrupted/failed using
+// summarizeOutcomes buckets outcomes into healthy/interrupted/failed using
 // the same rule health.populateAssets already uses (Cause ==
 // CauseCancelled, not just !LastSuccess).
-func summarizeAssets(assets []state.Asset) (healthy, interrupted, failed int) {
-	for _, a := range assets {
+func summarizeOutcomes(outcomes []domain.Outcome) (healthy, interrupted, failed int) {
+	for _, o := range outcomes {
 		switch {
-		case a.LastSuccess:
+		case o.LastSuccess:
 			healthy++
-		case a.Cause == logging.CauseCancelled:
+		case o.Cause == domain.CauseCancelled:
 			interrupted++
 		default:
 			failed++

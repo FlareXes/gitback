@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 )
@@ -47,11 +48,11 @@ func (rt *Runtime) fail(def logging.EventDef, err error) error {
 	rt.Logger.Emit(
 		logging.Events.Filesystem.DiskFull,
 		logging.WithError(err),
-		logging.WithCause(logging.CauseDiskFull),
+		logging.WithCause(domain.CauseDiskFull),
 		logging.WithDetails(map[string]any{"volumes_free_bytes": free}),
 	)
 
-	rt.Logger.Emit(def, logging.WithError(err), logging.WithCause(logging.CauseDiskFull))
+	rt.Logger.Emit(def, logging.WithError(err), logging.WithCause(domain.CauseDiskFull))
 
 	// A quota failure can leave every volume looking fine; say so
 	// generically rather than naming nothing.

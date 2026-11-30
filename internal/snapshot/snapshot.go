@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/runtime"
@@ -77,7 +78,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		e.logger.Emit(
 			logging.Events.Snapshot.CollisionDetected,
 			logging.WithError(errMsg),
-			logging.WithCause(logging.CauseAlreadyExists),
+			logging.WithCause(domain.CauseAlreadyExists),
 		)
 
 		return errMsg
@@ -91,7 +92,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		e.logger.Emit(
 			logging.Events.Snapshot.CollisionDetected,
 			logging.WithError(errMsg),
-			logging.WithCause(logging.CauseAlreadyExists),
+			logging.WithCause(domain.CauseAlreadyExists),
 		)
 
 		return errMsg
@@ -221,7 +222,7 @@ func (e *Engine) verifyMirrors() error {
 
 			failed = append(
 				failed,
-				repo.Name,
+				repo.Key,
 			)
 		}
 	}

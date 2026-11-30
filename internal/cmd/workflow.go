@@ -9,6 +9,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/discovery"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
 	"github.com/flarexes/gitback/internal/lock"
 	"github.com/flarexes/gitback/internal/logging"
@@ -77,7 +78,7 @@ func withLock(logger *logging.Logger, lockFile string, fn func() error) error {
 		logger.Emit(
 			logging.Events.Lock.Busy,
 			logging.WithError(err),
-			logging.WithCause(logging.CauseLockHeld),
+			logging.WithCause(domain.CauseLockHeld),
 		)
 		return err
 	}
@@ -109,7 +110,7 @@ func (rt *Runtime) claimStorage() error {
 		rt.Logger.Emit(
 			logging.Events.Filesystem.OwnershipConflict,
 			logging.WithError(err),
-			logging.WithCause(logging.CauseConfigInvalid),
+			logging.WithCause(domain.CauseConfigInvalid),
 			logging.WithDetails(map[string]any{
 				"directory": conflict.Dir,
 				"marker":    conflict.Marker,
@@ -159,7 +160,7 @@ func executeDiscover(ctx context.Context, rt *Runtime) error {
 			logger.Emit(
 				logging.Events.GitHub.DiscoveryInterrupted,
 				logging.WithError(err),
-				logging.WithCause(logging.CauseCancelled),
+				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
 		}
@@ -186,7 +187,7 @@ func executeSync(ctx context.Context, rt *Runtime) error {
 			logger.Emit(
 				logging.Events.Sync.Interrupted,
 				logging.WithError(err),
-				logging.WithCause(logging.CauseCancelled),
+				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
 		}
@@ -213,7 +214,7 @@ func executeSnapshot(ctx context.Context, rt *Runtime, force bool) error {
 			logger.Emit(
 				logging.Events.Snapshot.Interrupted,
 				logging.WithError(err),
-				logging.WithCause(logging.CauseCancelled),
+				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
 		}

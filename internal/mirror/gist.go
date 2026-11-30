@@ -13,10 +13,10 @@ import (
 	"github.com/flarexes/gitback/internal/state"
 )
 
-func (e *Engine) syncGists(ctx context.Context) ([]state.Asset, error) {
+func (e *Engine) syncGists(ctx context.Context) ([]domain.Outcome, error) {
 
 	jobs := make(chan domain.Repo)
-	results := make(chan state.Asset)
+	results := make(chan domain.Outcome)
 
 	var wg sync.WaitGroup
 
@@ -42,7 +42,7 @@ func (e *Engine) syncGists(ctx context.Context) ([]state.Asset, error) {
 		close(results)
 	}()
 
-	var gists []state.Asset
+	var gists []domain.Outcome
 
 	for result := range results {
 

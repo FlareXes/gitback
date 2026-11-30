@@ -13,7 +13,6 @@ import (
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
 )
 
 // isCancelled reports whether err is (or wraps) a context cancellation,
@@ -22,32 +21,32 @@ func isCancelled(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-func printSyncSummary(label string, assets []state.Asset) {
+func printSyncSummary(label string, outcomes []domain.Outcome) {
 
 	var failed []string
 	var healthy int
 
-	for _, asset := range assets {
+	for _, outcome := range outcomes {
 
-		if asset.LastSuccess {
+		if outcome.LastSuccess {
 			healthy++
 			continue
 		}
 
-		failed = append(failed, asset.Name)
+		failed = append(failed, outcome.Key)
 	}
 
 	fmt.Println()
 	fmt.Println(label)
 
-	fmt.Printf("  Total:   %d\n", len(assets))
+	fmt.Printf("  Total:   %d\n", len(outcomes))
 	fmt.Printf("  Healthy: %d\n", healthy)
 	fmt.Printf("  Failed:  %d\n", len(failed))
 
 	if len(failed) > 0 {
 
 		fmt.Println()
-		fmt.Println("  Failed assets:")
+		fmt.Println("  Failed:")
 
 		for _, asset := range failed {
 			fmt.Printf("    - %s\n", asset)
@@ -124,7 +123,7 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 			e.logger.Emit(
 				logging.Events.Mirror.CloneInterrupted,
 				logging.WithAsset(repoName),
-				logging.WithCause(logging.CauseCancelled),
+				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
 		}
@@ -198,7 +197,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 			e.logger.Emit(
 				logging.Events.Mirror.UpdateInterrupted,
 				logging.WithAsset(repoName),
-				logging.WithCause(logging.CauseCancelled),
+				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
 		}
@@ -246,7 +245,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 			e.logger.Emit(
 				logging.Events.Mirror.CorruptionDetected,
 				logging.WithAsset(repoName),
-				logging.WithCause(logging.CauseCorruption),
+				logging.WithCause(domain.CauseCorruption),
 			)
 
 			// Quarantine the corrupt mirror.
@@ -259,7 +258,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 				e.logger.Emit(
 					logging.Events.Mirror.RecoveryDeferred,
 					logging.WithAsset(repoName),
-					logging.WithCause(logging.CauseCancelled),
+					logging.WithCause(domain.CauseCancelled),
 				)
 				return ctx.Err()
 			}
@@ -271,7 +270,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 					e.logger.Emit(
 						logging.Events.Mirror.RecoveryInterrupted,
 						logging.WithAsset(repoName),
-						logging.WithCause(logging.CauseCancelled),
+						logging.WithCause(domain.CauseCancelled),
 					)
 					return rerr
 				}

@@ -8,8 +8,6 @@ import (
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/filesystem"
-	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
 )
 
 // SyncFunc brings one repo's mirror up to date.
@@ -18,18 +16,18 @@ type SyncFunc func(
 	domain.Repo,
 ) error
 
-// buildAsset builds the state.Asset outcome for one sync attempt,
+// buildOutcome builds the domain.Outcome outcome for one sync attempt,
 // given its name and whatever error (if any) syncFn returned.
 //
 // Extracted as its own pure function specifically so this
 // classification logic — success vs. genuine failure vs. cancelled —
 // can be tested directly, with no channels, no WaitGroup, no
 // goroutines at all.
-func buildAsset(name string, err error) state.Asset {
+func buildOutcome(key string, err error) domain.Outcome {
 
 	if err == nil {
-		return state.Asset{
-			Name:        name,
+		return domain.Outcome{
+			Key:         key,
 			LastSuccess: true,
 		}
 	}
@@ -39,16 +37,16 @@ func buildAsset(name string, err error) state.Asset {
 	// failure on one repo must never be misclassified just because
 	// another repo's cancellation flipped the shared context at the same
 	// moment. Disk-full is checked first: it is a real failure.
-	cause := logging.Cause("")
+	cause := domain.Cause("")
 	switch {
 	case filesystem.IsDiskFull(err):
-		cause = logging.CauseDiskFull
+		cause = domain.CauseDiskFull
 	case isCancelled(err):
-		cause = logging.CauseCancelled
+		cause = domain.CauseCancelled
 	}
 
-	return state.Asset{
-		Name:        name,
+	return domain.Outcome{
+		Key:         key,
 		LastSuccess: false,
 		Cause:       cause,
 		Error:       err.Error(),
@@ -59,7 +57,7 @@ func (e *Engine) worker(
 	ctx context.Context,
 	syncFn SyncFunc,
 	jobs <-chan domain.Repo,
-	results chan<- state.Asset,
+	results chan<- domain.Outcome,
 	wg *sync.WaitGroup,
 ) {
 
@@ -74,7 +72,7 @@ func (e *Engine) worker(
 			e.abort(err)
 		}
 
-		results <- buildAsset(repo.Key(), err)
+		results <- buildOutcome(repo.Key(), err)
 	}
 }
 
@@ -82,7 +80,7 @@ func (e *Engine) startWorkers(
 	ctx context.Context,
 	syncFn SyncFunc,
 	jobs <-chan domain.Repo,
-	results chan<- state.Asset,
+	results chan<- domain.Outcome,
 	wg *sync.WaitGroup,
 ) {
 
