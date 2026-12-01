@@ -134,3 +134,21 @@ func TestSync_failedMirrorsReturnPartialError(t *testing.T) {
 		t.Errorf("state holds %d repositories, want 2", len(state.Repositories))
 	}
 }
+
+func TestUpdateArgs_pruneOnlyWhenAsked(t *testing.T) {
+	has := func(args []string, want string) bool {
+		for _, a := range args {
+			if a == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	if has(updateArgs("/m", false), "--prune") {
+		t.Error("--prune present although prune is off")
+	}
+	if !has(updateArgs("/m", true), "--prune") {
+		t.Error("--prune missing although prune is on")
+	}
+}

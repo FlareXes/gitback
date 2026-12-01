@@ -89,6 +89,18 @@ workers = 3
 # the next scheduled sync — it does not block other repositories.
 retry_attempts = 3
 
+# Whether a mirror follows upstream deletions. When true, a branch or tag
+# deleted on GitHub is also deleted from the mirror, so the mirror is an exact
+# copy of GitHub as it is now. When false, deleted branches and tags are kept,
+# so the mirror remembers what was there.
+#
+# Note: a force-push still moves the branch in the mirror to its new commit
+# either way; the old commits stay in the mirror's object store until git
+# cleans them up, but nothing refers to them any more.
+#
+# Default: false.
+prune = false
+
 
 [health]
 

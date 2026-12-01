@@ -106,6 +106,7 @@ retention = 0                                 # 0 = keep all, N = keep N newest
 [sync]
 workers = 3                                   # Parallel clone/update jobs
 retry_attempts = 3                            # Retries on transient failure
+prune = false                                 # true = mirrors also delete branches/tags deleted on GitHub
 
 [health]
 minimum_free_disk_percent = 20

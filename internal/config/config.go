@@ -36,6 +36,12 @@ type SnapshotConfig struct {
 type SyncConfig struct {
 	Workers       int `mapstructure:"workers"`
 	RetryAttempts int `mapstructure:"retry_attempts"`
+
+	// Prune makes a mirror follow upstream deletions: a branch or tag deleted
+	// on GitHub is deleted from the mirror too. Off by default, because a
+	// backup that silently loses what you deleted (or what an attacker
+	// deleted) is not much of a backup.
+	Prune bool `mapstructure:"prune"`
 }
 
 type HealthConfig struct {
@@ -101,6 +107,7 @@ retention = %d
 [sync]
 workers = %d
 retry_attempts = %d
+prune = %t
 
 [health]
 minimum_free_disk_percent = %d
@@ -115,6 +122,7 @@ min_keep = %d
 		cfg.Snapshot.Retention,
 		cfg.Sync.Workers,
 		cfg.Sync.RetryAttempts,
+		cfg.Sync.Prune,
 		cfg.Health.MinimumFreeDiskPercent,
 		cfg.Logging.RetentionDays,
 		cfg.Logging.MinKeep,

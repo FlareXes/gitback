@@ -155,6 +155,17 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 	return nil
 }
 
+// updateArgs is the git command that brings the mirror at target up to date.
+// --prune is added only when the person asked for mirrors that follow upstream
+// deletions (config: sync.prune).
+func updateArgs(target string, prune bool) []string {
+	args := []string{"-C", target, "remote", "update"}
+	if prune {
+		args = append(args, "--prune")
+	}
+	return args
+}
+
 func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 	start := time.Now()
 
@@ -172,12 +183,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 		ctx,
 		repo,
 		e.gitEnv(askPass),
-
-		"-C",
-		target,
-		"remote",
-		"update",
-		"--prune",
+		updateArgs(target, e.cfg.Sync.Prune)...,
 	)
 
 	if err != nil {
