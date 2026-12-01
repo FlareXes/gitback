@@ -21,7 +21,8 @@ func isCancelled(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-func printSyncSummary(label string, outcomes []domain.Outcome) {
+// reportSyncSummary tells the person how many mirrors of one kind synced.
+func reportSyncSummary(progress domain.Progress, label string, outcomes []domain.Outcome) {
 
 	var failed []string
 	var healthy int
@@ -36,20 +37,20 @@ func printSyncSummary(label string, outcomes []domain.Outcome) {
 		failed = append(failed, outcome.Key)
 	}
 
-	fmt.Println()
-	fmt.Println(label)
+	progress.Line("")
+	progress.Line(label)
 
-	fmt.Printf("  Total:   %d\n", len(outcomes))
-	fmt.Printf("  Healthy: %d\n", healthy)
-	fmt.Printf("  Failed:  %d\n", len(failed))
+	progress.Linef("  Total:   %d", len(outcomes))
+	progress.Linef("  Healthy: %d", healthy)
+	progress.Linef("  Failed:  %d", len(failed))
 
 	if len(failed) > 0 {
 
-		fmt.Println()
-		fmt.Println("  Failed:")
+		progress.Line("")
+		progress.Line("  Failed:")
 
-		for _, asset := range failed {
-			fmt.Printf("    - %s\n", asset)
+		for _, key := range failed {
+			progress.Linef("    - %s", key)
 		}
 	}
 }

@@ -146,7 +146,7 @@ func executeDiscover(ctx context.Context, rt *Runtime) error {
 	logger := rt.Logger
 	logger.Emit(logging.Events.GitHub.DiscoveryStarted)
 
-	client, err := discovery.New(rt.Config, rt.Paths, logger)
+	client, err := discovery.New(rt.Config, rt.Paths, logger, nil)
 	if err != nil {
 		return err
 	}
@@ -176,7 +176,7 @@ func executeSync(ctx context.Context, rt *Runtime) error {
 	logger := rt.Logger
 	logger.Emit(logging.Events.Sync.Started)
 
-	engine := mirror.New(rt.Config, rt.Paths, logger)
+	engine := mirror.New(rt.Config, rt.Paths, logger, nil)
 
 	if err := engine.Sync(ctx); err != nil {
 
@@ -204,7 +204,7 @@ func executeSnapshot(ctx context.Context, rt *Runtime, force bool) error {
 	logger := rt.Logger
 	logger.Emit(logging.Events.Snapshot.Started)
 
-	engine := snapshot.New(rt.Config, rt.Paths, logger)
+	engine := snapshot.New(rt.Config, rt.Paths, logger, nil)
 	if err := engine.Create(ctx, force); err != nil {
 
 		if isCancelled(err) {

@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
@@ -32,11 +31,11 @@ func (c *Client) Discover(ctx context.Context) error {
 		}
 	}
 
-	fmt.Println()
-	fmt.Println("Repository: ", repoCount)
+	c.progress.Line("")
+	c.progress.Linef("Repository:  %d", repoCount)
 
 	if c.cfg.GitHub.BackupGists {
-		fmt.Println("Gist:       ", gistCount)
+		c.progress.Linef("Gist:        %d", gistCount)
 	}
 
 	c.logger.Emit(

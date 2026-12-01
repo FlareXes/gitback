@@ -27,14 +27,19 @@ type Engine struct {
 
 	// now is the clock, replaced in tests.
 	now func() time.Time
+
+	// progress receives the lines shown to the person creating the
+	// snapshot. Nil discards them.
+	progress domain.Progress
 }
 
-func New(cfg *config.Config, paths store.Paths, logger *logging.Logger) *Engine {
+func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) *Engine {
 	return &Engine{
-		cfg:    cfg,
-		paths:  paths,
-		logger: logger,
-		now:    time.Now,
+		cfg:      cfg,
+		paths:    paths,
+		logger:   logger,
+		now:      time.Now,
+		progress: progress,
 	}
 }
 
@@ -49,7 +54,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	}
 
 	// Verify mirror state
-	fmt.Println("[1/5] Verifying mirrors")
+	e.progress.Line("[1/5] Verifying mirrors")
 	if err := e.verifyMirrors(); err != nil {
 
 		e.logger.Emit(logging.Events.Snapshot.VerificationFailed, logging.WithError(err))
@@ -114,7 +119,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Create tar archive.
 	e.logger.Emit(logging.Events.Snapshot.ArchiveStarted)
 
-	fmt.Println("[2/5] Creating archive")
+	e.progress.Line("[2/5] Creating archive")
 
 	if err := e.createTar(ctx, tarFile); err != nil {
 		return err
@@ -129,7 +134,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Compress archive.
 	e.logger.Emit(logging.Events.Snapshot.CompressionStarted)
 
-	fmt.Println("[3/5] Compressing archive")
+	e.progress.Line("[3/5] Compressing archive")
 
 	if err := e.compress(ctx, tarFile); err != nil {
 		return err
@@ -145,7 +150,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Generate checksum.
 	e.logger.Emit(logging.Events.Snapshot.ChecksumStarted)
 
-	fmt.Println("[4/5] Generating checksum")
+	e.progress.Line("[4/5] Generating checksum")
 
 	if err := e.sha256(archiveFile, checksumFile); err != nil {
 		return err
@@ -161,13 +166,13 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	completed = true
 
 	// Apply retention policy.
-	fmt.Println("[5/5] Applying retention policy")
+	e.progress.Line("[5/5] Applying retention policy")
 	if err := ApplyRetention(e.cfg, e.logger); err != nil {
 		e.logger.Emit(logging.Events.Snapshot.RetentionFailed, logging.WithError(err))
 	}
 
-	fmt.Println()
-	fmt.Println("Snapshot saved at " + archiveFile)
+	e.progress.Line("")
+	e.progress.Line("Snapshot saved at " + archiveFile)
 
 	e.logger.Emit(
 		logging.Events.Snapshot.Summary,

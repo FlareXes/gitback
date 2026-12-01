@@ -27,12 +27,16 @@ type Engine struct {
 	// now is the clock, replaced in tests.
 	now func() time.Time
 
+	// progress receives the lines shown to the person running the sync.
+	// Nil discards them.
+	progress domain.Progress
+
 	// abort stops the whole run with a cause. Set by Sync; nil when a
 	// worker is exercised directly in a test.
 	abort context.CancelCauseFunc
 }
 
-func New(cfg *config.Config, paths store.Paths, logger *logging.Logger) *Engine {
+func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) *Engine {
 
 	token, _ := config.ReadToken(paths, logger)
 
@@ -44,6 +48,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger) *Engine 
 
 		remoteURL: domain.Repo.CloneURL,
 		now:       time.Now,
+		progress:  progress,
 	}
 }
 
@@ -78,10 +83,10 @@ func (e *Engine) Sync(parent context.Context) error {
 		}
 	}
 
-	printSyncSummary("Repositories", repositories)
+	reportSyncSummary(e.progress, "Repositories", repositories)
 
 	if e.cfg.GitHub.BackupGists {
-		printSyncSummary("Gists", gists)
+		reportSyncSummary(e.progress, "Gists", gists)
 	}
 
 	syncCompletedAt := time.Now()

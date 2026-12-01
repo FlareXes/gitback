@@ -57,7 +57,7 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 	}
 	defer logger.Close()
 
-	err = New(&cfg, paths, logger).Create(context.Background(), false)
+	err = New(&cfg, paths, logger, nil).Create(context.Background(), false)
 
 	if !store.IsDiskFull(err) {
 		t.Errorf("Create() error = %v, want a disk-full error", err)
@@ -121,7 +121,7 @@ func TestCreateTar_archivesOnlyMirrorData(t *testing.T) {
 
 			out := filepath.Join(t.TempDir(), "snap.tar")
 
-			if err := New(&cfg, paths, nil).createTar(context.Background(), out); err != nil {
+			if err := New(&cfg, paths, nil, nil).createTar(context.Background(), out); err != nil {
 				t.Fatalf("createTar() error = %v", err)
 			}
 

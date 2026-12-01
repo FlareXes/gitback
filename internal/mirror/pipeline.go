@@ -98,7 +98,7 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 				logging.WithDetails(map[string]any{"inventory_file": inventoryFile}),
 			)
 
-			fmt.Printf("[WARN] %s inventory missing. Run: gitback discover\n", noun)
+			e.progress.Linef("[WARN] %s inventory missing. Run: gitback discover", noun)
 
 			return nil
 		}
@@ -122,7 +122,7 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 			logging.WithDetails(map[string]any{"inventory_file": inventoryFile}),
 		)
 
-		fmt.Printf("[WARN] %s inventory empty. Run: gitback discover\n", noun)
+		e.progress.Linef("[WARN] %s inventory empty. Run: gitback discover", noun)
 
 		return nil
 	}
@@ -137,7 +137,7 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 			break
 		}
 
-		fmt.Println(progressLabel(repo))
+		e.progress.Line(progressLabel(repo))
 
 		jobs <- repo
 	}

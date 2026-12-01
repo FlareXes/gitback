@@ -86,7 +86,7 @@ func TestFindOrphans_mirrorAtSyncPath_isNotOrphan(t *testing.T) {
 	cfg, paths := orphanFixture(t, []string{url})
 
 	repo := inventoryOf(t, domain.KindRepository, url)[0]
-	mkdirAll(t, New(cfg, paths, nil).mirrorPath(repo))
+	mkdirAll(t, New(cfg, paths, nil, nil).mirrorPath(repo))
 
 	got, err := FindOrphans(cfg, paths)
 	if err != nil {

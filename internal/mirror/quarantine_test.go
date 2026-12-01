@@ -50,7 +50,7 @@ func newSyncEngine(t *testing.T, remote string) *Engine {
 	// paths.EnsureDirs().
 	mkdirAll(t, paths.TempDir)
 
-	e := New(cfg, paths, nil)
+	e := New(cfg, paths, nil, nil)
 	e.remoteURL = func(domain.Repo) string { return remote }
 
 	return e
@@ -103,7 +103,7 @@ func makeRemote(t *testing.T) string {
 func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 
 	cfg, paths := orphanFixture(t, nil)
-	e := New(cfg, paths, nil)
+	e := New(cfg, paths, nil, nil)
 
 	q := filepath.Join(cfg.Mirrors().QuarantineDir(), "repositories")
 
