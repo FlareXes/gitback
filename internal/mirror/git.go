@@ -5,12 +5,13 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
 )
 
 // Execute a git command with retry support.
-func (e *Engine) runGit(ctx context.Context, repo string, env []string, args ...string) ([]byte, error) {
+func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, args ...string) ([]byte, error) {
 
 	var lastErr error
 	var lastOutput []byte
@@ -54,7 +55,7 @@ func (e *Engine) runGit(ctx context.Context, repo string, env []string, args ...
 
 		e.logger.Emit(
 			logging.Events.Mirror.Retry,
-			logging.WithAsset(repo),
+			logging.WithRepo(repo),
 			logging.WithDetails(map[string]any{
 				"attempt":      attempt,
 				"max_attempts": retryAttempts,

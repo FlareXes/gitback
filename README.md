@@ -43,7 +43,7 @@ Best for: local machines, interactive setup
 gitback init
 ```
 
-GitBack will prompt for your token and save it to `~/.local/share/gitback/state/github.token` (mode 0600).
+GitBack will prompt for your token and save it to `github.token` in its state directory (by default `~/.local/share/gitback/state/`, mode 0600). See [Where your data lives](#where-your-data-lives).
 
 **Token requirements:**
 - **Classic PAT:** `repo` scope
@@ -86,7 +86,9 @@ Only one GitBack run can happen at a time. A second run is refused while the fir
 
 ## Configuration
 
-`gitback init` writes `~/.config/gitback/config.toml`. A missing config file is an error. GitBack never runs on silent defaults. 
+`gitback init` writes `config.toml` to GitBack's config directory (by default `~/.config/gitback/`). A missing config file is an error. GitBack never runs on silent defaults.
+
+The annotated reference with every setting is `gitback config example`.
 
 These are the defaults:
 
@@ -171,30 +173,43 @@ If you prefer system-wide units, add `User=` to the service, or `~` will resolve
 
 ## Where Your Data Lives
 
+GitBack follows the [XDG Base Directory](https://specifications.freedesktop.org/basedir-spec/latest/) layout. These are the defaults, which is where everything goes if you set none of the `XDG_*` variables:
+
 ```text
-~/.config/gitback/
+~/.config/gitback/                  # $XDG_CONFIG_HOME/gitback
 └── config.toml
 
-~/.local/share/gitback/
-├── mirrors/
-│   ├── repositories/        # bare mirrors, grouped by owner
-│   └── gists/               # bare mirrors of gists
-├── quarantine/              # corrupt mirrors, kept until replaced (never auto-deleted)
-├── snapshots/               # compressed archives + checksums
+~/.local/share/gitback/             # $XDG_DATA_HOME/gitback
+├── mirrors/                        # = [storage] mirror_root
+│   ├── repositories/               # bare mirrors: <owner>/<name>.git
+│   ├── gists/                      # bare mirrors of gists: <id>.git
+│   └── quarantine/                 # corrupt mirrors, kept until replaced (never auto-deleted)
+├── snapshots/                      # = [snapshot] output_directory
 └── state/
-    ├── github.token         # saved token (absent with --use-env-token)
-    ├── mirrors.json         # per-repo result of the last sync, keyed `owner/name` or `gist/<id>`
-    ├── repositories.txt     # inventory from the last discovery
-    ├── gists.txt            # inventory from the last discovery
+    ├── github.token                # saved token (absent with --use-env-token)
+    ├── mirrors.json                # per-repo result of the last sync, keyed `owner/name` or `gist/<id>`
+    ├── repositories.txt            # inventory from the last discovery
+    ├── gists.txt                   # inventory from the last discovery
     └── tmp/
 
-~/.local/state/gitback/
-└── gitback-YYYY-MM-DD-weekday.log   # one JSON-lines file per day
+~/.local/state/gitback/             # $XDG_STATE_HOME/gitback
+└── gitback-YYYY-MM-DD-weekday.log  # one JSON-lines file per day
 
-/tmp/gitback.lock            # run lock
+$TMPDIR/gitback.lock                # run lock (usually /tmp/gitback.lock)
 ```
 
-`mirrors/`, `snapshots/` and `quarantine/` follow your `[storage]` and `[snapshot]` settings. `quarantine/` sits next to `mirror_root`.
+`mirrors/` and `snapshots/` follow your `[storage]` and `[snapshot]` settings. `quarantine/` is always inside `mirror_root`. An `XDG_*` variable that is empty or not an absolute path is ignored, as the specification says.
+
+### Keeping a separate copy
+
+To run a second, fully separate GitBack (say, a development copy next to your real backups), give it its own home:
+
+```bash
+gitback --home ~/gitback-dev init
+GITBACK_HOME=~/gitback-dev gitback run     # same thing, from the environment
+```
+
+Everything (config, token, state, mirrors, snapshots, logs and the lock) then lives directly under that one directory. GitBack refuses a home that overlaps its default directories, so two instances can never share state.
 
 ## Snapshots
 
@@ -217,18 +232,18 @@ sha256sum -c 2026-09-05T14-32-10Z.tar.zst.sha256
 zstd -dc 2026-09-05T14-32-10Z.tar.zst | tar -xf -
 
 # 3. Use a mirror like any git repository
-git clone mirrors/repositories/<owner>/<repo> my-working-copy
+git clone mirrors/repositories/<owner>/<repo>.git my-working-copy
 ```
 
-You can also extract a single repository by passing its path to `tar -x`. A live mirror (not a snapshot) can be cloned directly with `git clone`.
+The archive also holds `mirrors.json` at its top level. You can extract a single repository by passing its path to `tar -x`. A live mirror (not a snapshot) can be cloned directly with `git clone`.
 
 ## Logs
 
-Every operation writes one JSON object per line to `~/.local/state/gitback/gitback-YYYY-MM-DD-weekday.log`. Files rotate daily in local time and are pruned according to `[logging]`.
+Every operation writes one JSON object per line to `~/.local/state/gitback/gitback-YYYY-MM-DD-weekday.log` (or under `$XDG_STATE_HOME`, or `--home`). Files rotate daily in local time and are pruned according to `[logging]`.
 
 | Field                           | Meaning                                                        |
 | ------------------------------- | -------------------------------------------------------------- |
-| `schema_version`                | Log format version                                             |
+| `schema_version`                | Log format version (currently `2`; see `internal/logging/types.go` for what changed)  |
 | `ts`                            | Local time, RFC 3339 with offset                               |
 | `level`                         | `INFO`, `WARN`, `ERROR`, `CRITICAL`                            |
 | `run_id`                        | Short ID shared by every line of one run                       |
@@ -286,7 +301,7 @@ Start with `gitback doctor`, then `gitback health`, then the logs. Every warning
 | Symptom                                                      | Meaning and fix                                                                                                                                                                                                                               |
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cause: lock_held`                                           | Another GitBack run is in progress. Wait for it to finish. A crashed run never leaves a stale lock.                                                                                                                                           |
-| `cause: cancelled`, or `health` reports *interrupted* assets | A run was stopped (Ctrl+C, SIGTERM). This is not a failure. Run `gitback sync` again.                                                                                                                                                         |
+| `cause: cancelled`, or `health` reports *interrupted* mirrors | A run was stopped (Ctrl+C, SIGTERM). This is not a failure. Run `gitback sync` again.                                                                                                                                                         |
 | `cause: auth_failure`                                        | The token is invalid, expired or missing a scope. See [Authentication](#authentication).                                                                                                                                                      |
 | Snapshot refused: mirror verification failed                 | Some mirrors failed their last sync. Run `gitback sync`, or use `gitback snapshot --force`.                                                                                                                                                   |
 | Mirrors in `quarantine/`                                     | GitBack found a corrupt mirror, moved it aside and re-cloned it. The quarantined copy is deleted only after the replacement is verified. GitBack never deletes quarantine otherwise.                                                          |
@@ -301,6 +316,8 @@ Start with `gitback doctor`, then `gitback health`, then the logs. Every warning
 ## Contributing
 
 Issues and pull requests are welcome. Keep to the three principles above. When in doubt, choose the simpler design.
+
+New to the code? Read [ARCHITECTURE.md](ARCHITECTURE.md) for how it is organised and why, and [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and propose a change.
 
 ## License
 

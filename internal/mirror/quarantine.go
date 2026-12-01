@@ -18,9 +18,7 @@ import (
 func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
 	target := e.mirrorPath(repo)
-	repoName := repo.Key()
-
-	e.logger.Emit(logging.Events.Mirror.QuarantineStarted, logging.WithAsset(repoName))
+	e.logger.Emit(logging.Events.Mirror.QuarantineStarted, logging.WithRepo(repo))
 
 	// The quarantine tree mirrors the live tree, so the same RelPath
 	// that locates the live mirror locates its quarantined copy.
@@ -48,7 +46,7 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineFailed,
-			logging.WithAsset(repoName),
+			logging.WithRepo(repo),
 			logging.WithError(err),
 		)
 
@@ -57,7 +55,7 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
 	e.logger.Emit(
 		logging.Events.Mirror.QuarantineCompleted,
-		logging.WithAsset(repoName),
+		logging.WithRepo(repo),
 		logging.WithDetails(map[string]any{
 			"quarantine_path": quarantinePath,
 		}),
@@ -112,7 +110,7 @@ func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 	if len(removed) > 0 {
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineCleanupCompleted,
-			logging.WithAsset(repo.Key()),
+			logging.WithRepo(repo),
 			logging.WithDetails(map[string]any{"removed": removed}),
 		)
 	}

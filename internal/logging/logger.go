@@ -245,9 +245,11 @@ func (l *Logger) Close() error {
 // Option customizes one Entry beyond what its EventDef fixes.
 type Option func(*Entry)
 
-// WithAsset sets the specific repository or gist this entry concerns.
-func WithAsset(name string) Option {
-	return func(e *Entry) { e.Asset = name }
+// WithRepo sets the repository or gist this entry concerns. The log always
+// holds its Key ("owner/name" or "gist/<id>"), so the same repository reads
+// the same in every entry.
+func WithRepo(r domain.Repo) Option {
+	return func(e *Entry) { e.Repo = r.Key() }
 }
 
 // WithDuration records how long the described operation took.

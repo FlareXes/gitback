@@ -10,12 +10,12 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// TestPopulateAssets_cancelledCause_notCountedAsFailed is a regression
+// TestPopulateSyncStatus_cancelledCause_notCountedAsFailed is a regression
 // test for a real incident: Ctrl+C during sync left several repos with
 // LastSuccess=false, and health.Generate reported an alarming
 // "warning" status even though nothing was actually broken — those
 // repos just needed a normal re-sync.
-func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
+func TestPopulateSyncStatus_cancelledCause_notCountedAsFailed(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
@@ -41,7 +41,7 @@ func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
 	}
 
 	report := &HealthReport{}
-	populateAssets(&cfg, paths, report)
+	populateSyncStatus(&cfg, paths, report)
 
 	if report.Repositories.Failed != 1 {
 		t.Errorf("Failed = %d, want 1 (only the genuine failure)", report.Repositories.Failed)
@@ -62,7 +62,7 @@ func TestUpdateStatus_onlyInterrupted_staysHealthy(t *testing.T) {
 	cfg := config.Default(store.NewWithRoot(t.TempDir()))
 
 	report := &HealthReport{
-		Repositories: AssetHealth{Total: 2, Interrupted: 2},
+		Repositories: KindHealth{Total: 2, Interrupted: 2},
 	}
 
 	updateStatus(&cfg, report)

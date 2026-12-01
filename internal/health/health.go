@@ -35,7 +35,7 @@ func Generate(cfg *config.Config, paths store.Paths) (*HealthReport, error) {
 	// only ever appends to warnings/recommendations on failure, never
 	// returns an error. This keeps the report complete even when one
 	// section can't be gathered.
-	populateAssets(cfg, paths, report)
+	populateSyncStatus(cfg, paths, report)
 	populateQuarantine(cfg, report)
 	populateOrphans(cfg, paths, report)
 	populateSnapshots(cfg, report)
@@ -48,7 +48,7 @@ func Generate(cfg *config.Config, paths store.Paths) (*HealthReport, error) {
 	return report, nil
 }
 
-func populateAssets(cfg *config.Config, paths store.Paths, report *HealthReport) {
+func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
 	data, err := store.LoadMirrors(paths.MirrorsStateFile)
 	if err != nil {
@@ -252,14 +252,14 @@ func populateDisk(cfg *config.Config, report *HealthReport) {
 // thresholds (disk space, retention) are evaluated against config.
 func populateWarnings(cfg *config.Config, report *HealthReport) {
 
-	// Failed assets (repositories + gists)
-	failedAssets := report.Repositories.Failed + report.Gists.Failed
-	if failedAssets > 0 {
+	// Failed mirrors (repositories + gists)
+	failedMirrors := report.Repositories.Failed + report.Gists.Failed
+	if failedMirrors > 0 {
 		report.Warnings = append(
 			report.Warnings,
 			fmt.Sprintf(
-				"%d assets unhealthy",
-				failedAssets,
+				"%d mirrors unhealthy",
+				failedMirrors,
 			),
 		)
 	}
@@ -306,7 +306,7 @@ func populateWarnings(cfg *config.Config, report *HealthReport) {
 // recommendations stay purely prescriptive.
 func populateRecommendations(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
-	// Failed assets
+	// Failed mirrors
 	if report.Repositories.Failed > 0 || report.Gists.Failed > 0 {
 		report.Recommendations = append(
 			report.Recommendations,
@@ -317,13 +317,13 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 		)
 	}
 
-	// Interrupted assets
+	// Interrupted mirrors
 	interrupted := report.Repositories.Interrupted + report.Gists.Interrupted
 	if interrupted > 0 {
 		report.Recommendations = append(
 			report.Recommendations,
 			fmt.Sprintf(
-				"%d asset(s) were mid-sync when the last run was interrupted; run `gitback sync` to finish them",
+				"%d mirror(s) were mid-sync when the last run was interrupted; run `gitback sync` to finish them",
 				interrupted,
 			),
 		)

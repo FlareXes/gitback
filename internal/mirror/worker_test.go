@@ -12,7 +12,7 @@ import (
 )
 
 // TestWorker_cancelledError_setsCancelledCause: a syncFn returning
-// a context-cancellation error must produce an Asset with
+// a context-cancellation error must produce an Outcome with
 // Cause == CauseCancelled, not just LastSuccess=false indistinguishable
 // from a real failure.
 func TestBuildOutcome_cancelledError_setsCancelledCause(t *testing.T) {
@@ -62,7 +62,7 @@ func TestBuildOutcome_diskFullIsFailureNotInterruption(t *testing.T) {
 	a := buildOutcome("org/repo", fmt.Errorf("clone: %w", syscall.ENOSPC))
 
 	if a.LastSuccess || a.Cause != domain.CauseDiskFull {
-		t.Errorf("got %+v, want failed asset with cause disk_full", a)
+		t.Errorf("got %+v, want failed outcome with cause disk_full", a)
 	}
 }
 

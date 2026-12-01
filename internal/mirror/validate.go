@@ -16,9 +16,7 @@ var ErrMirrorCorrupt = errors.New("mirror is corrupt")
 func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 
 	target := e.mirrorPath(repo)
-	repoName := repo.Key()
-
-	e.logger.Emit(logging.Events.Mirror.FsckStarted, logging.WithAsset(repoName))
+	e.logger.Emit(logging.Events.Mirror.FsckStarted, logging.WithRepo(repo))
 
 	fsck := exec.CommandContext(
 		ctx,
@@ -39,7 +37,7 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 		if domain.IsCancelled(err) {
 			e.logger.Emit(
 				logging.Events.Mirror.FsckInterrupted,
-				logging.WithAsset(repoName),
+				logging.WithRepo(repo),
 				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
@@ -56,7 +54,7 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 
 		e.logger.Emit(
 			logging.Events.Mirror.FsckFailed,
-			logging.WithAsset(repoName),
+			logging.WithRepo(repo),
 			logging.WithError(fsckErr),
 			logging.WithCause(domain.CauseCorruption),
 		)
@@ -64,7 +62,7 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 		return fsckErr
 	}
 
-	e.logger.Emit(logging.Events.Mirror.FsckCompleted, logging.WithAsset(repoName))
+	e.logger.Emit(logging.Events.Mirror.FsckCompleted, logging.WithRepo(repo))
 
 	return nil
 }

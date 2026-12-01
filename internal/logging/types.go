@@ -98,10 +98,10 @@ type Entry struct {
 
 	// --- Context: populated when relevant ---
 
-	// Asset names the specific repository or gist this entry concerns,
+	// Repo names the specific repository or gist this entry concerns,
 	// as domain.Repo.Key(): "owner/name" or "gist/<id>". Empty for entries
 	// that aren't about one specific mirror (e.g. a run-level summary).
-	Asset string `json:"repo,omitempty"`
+	Repo string `json:"repo,omitempty"`
 
 	DurationMS int64 `json:"duration_ms,omitempty"`
 

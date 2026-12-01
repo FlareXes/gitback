@@ -1,3 +1,5 @@
+package logging
+
 // This file is the single source of truth for every event gitback can
 // log. Logger.Emit only accepts an EventDef — there is no way to log a
 // bare string — so adding a new log line always means adding an entry
@@ -19,7 +21,6 @@
 //     is "nothing — this will be retried automatically" (say that).
 //  6. Check whether an existing EventDef already fits before adding a
 //     new one — don't create "clone_error" next to "clone_failed".
-package logging
 
 // ConfigEvents covers credential/config resolution, not sync or
 // snapshot behavior.

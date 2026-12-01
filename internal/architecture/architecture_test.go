@@ -268,3 +268,29 @@ func TestOnlyCLIPrints(t *testing.T) {
 		}
 	}
 }
+
+// Each package explains itself in one place: its doc.go. A second comment
+// directly above a package clause in another file would be merged into the
+// package documentation and say it twice.
+func TestPackageDocLivesInDocGo(t *testing.T) {
+	pkgs := loadPackages(t)
+	for _, dir := range sorted(pkgs) {
+		if dir == "." {
+			continue
+		}
+		hasDoc := false
+		for path, f := range pkgs[dir].files {
+			if f.Doc == nil {
+				continue
+			}
+			if filepath.Base(path) != "doc.go" {
+				t.Errorf("%s has a package comment; package documentation belongs in %s/doc.go", path, dir)
+				continue
+			}
+			hasDoc = true
+		}
+		if !hasDoc {
+			t.Errorf("%s has no doc.go with a package comment", dir)
+		}
+	}
+}

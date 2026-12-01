@@ -1,7 +1,3 @@
-// stops two GitBack instances from sharing a storage
-// directory. The first instance to use a directory records its identity
-// (the absolute path of its config.toml) in a marker file; every later
-// run compares its own identity against it and refuses on a mismatch.
 package store
 
 import (
@@ -12,6 +8,11 @@ import (
 	"strings"
 	"time"
 )
+
+// Ownership stops two GitBack instances from sharing a storage directory.
+// The first instance to use a directory records its identity (the absolute
+// path of its config.toml) in a marker file; every later run compares its
+// own identity against it and refuses on a mismatch.
 
 // OwnerMarkerName is the file, inside the protected directory, that records
 // the owner.

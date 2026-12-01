@@ -64,9 +64,7 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 	start := time.Now()
 
 	target := e.mirrorPath(repo)
-	repoName := repo.Key()
-
-	e.logger.Emit(logging.Events.Mirror.CloneStarted, logging.WithAsset(repoName))
+	e.logger.Emit(logging.Events.Mirror.CloneStarted, logging.WithRepo(repo))
 
 	askPass, err := e.createAskPassScript()
 	if err != nil {
@@ -94,7 +92,7 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 
 	output, err := e.runGit(
 		ctx,
-		repoName,
+		repo,
 		e.gitEnv(askPass),
 
 		"clone",
@@ -115,7 +113,7 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 		if domain.IsCancelled(err) {
 			e.logger.Emit(
 				logging.Events.Mirror.CloneInterrupted,
-				logging.WithAsset(repoName),
+				logging.WithRepo(repo),
 				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
@@ -123,7 +121,7 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 
 		e.logger.Emit(
 			logging.Events.Mirror.CloneFailed,
-			logging.WithAsset(repoName),
+			logging.WithRepo(repo),
 			logging.WithError(fmt.Errorf("%s", gitErrorMessage(output, err))),
 		)
 		return err
@@ -150,7 +148,7 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 
 	e.logger.Emit(
 		logging.Events.Mirror.CloneCompleted,
-		logging.WithAsset(repoName),
+		logging.WithRepo(repo),
 		logging.WithDuration(time.Since(start)),
 	)
 
@@ -161,9 +159,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 	start := time.Now()
 
 	target := e.mirrorPath(repo)
-	repoName := repo.Key()
-
-	e.logger.Emit(logging.Events.Mirror.UpdateStarted, logging.WithAsset(repoName))
+	e.logger.Emit(logging.Events.Mirror.UpdateStarted, logging.WithRepo(repo))
 
 	askPass, err := e.createAskPassScript()
 	if err != nil {
@@ -174,7 +170,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 	output, err := e.runGit(
 		ctx,
-		repoName,
+		repo,
 		e.gitEnv(askPass),
 
 		"-C",
@@ -189,7 +185,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 		if domain.IsCancelled(err) {
 			e.logger.Emit(
 				logging.Events.Mirror.UpdateInterrupted,
-				logging.WithAsset(repoName),
+				logging.WithRepo(repo),
 				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
@@ -197,7 +193,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 		e.logger.Emit(
 			logging.Events.Mirror.UpdateFailed,
-			logging.WithAsset(repoName),
+			logging.WithRepo(repo),
 			logging.WithError(fmt.Errorf("%s", gitErrorMessage(output, err))),
 		)
 
@@ -206,7 +202,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 	e.logger.Emit(
 		logging.Events.Mirror.UpdateCompleted,
-		logging.WithAsset(repoName),
+		logging.WithRepo(repo),
 		logging.WithDuration(time.Since(start)),
 	)
 
@@ -233,11 +229,9 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 		if errors.Is(err, ErrMirrorCorrupt) {
 
 			// Log the corruption event.
-			repoName := repo.Key()
-
 			e.logger.Emit(
 				logging.Events.Mirror.CorruptionDetected,
-				logging.WithAsset(repoName),
+				logging.WithRepo(repo),
 				logging.WithCause(domain.CauseCorruption),
 			)
 
@@ -250,7 +244,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 			if ctx.Err() != nil {
 				e.logger.Emit(
 					logging.Events.Mirror.RecoveryDeferred,
-					logging.WithAsset(repoName),
+					logging.WithRepo(repo),
 					logging.WithCause(domain.CauseCancelled),
 				)
 				return ctx.Err()
@@ -262,7 +256,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 				if domain.IsCancelled(rerr) {
 					e.logger.Emit(
 						logging.Events.Mirror.RecoveryInterrupted,
-						logging.WithAsset(repoName),
+						logging.WithRepo(repo),
 						logging.WithCause(domain.CauseCancelled),
 					)
 					return rerr
@@ -270,14 +264,14 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 
 				e.logger.Emit(
 					logging.Events.Mirror.RecoveryFailed,
-					logging.WithAsset(repoName),
+					logging.WithRepo(repo),
 					logging.WithError(rerr),
 				)
 
 				return rerr
 			}
 
-			e.logger.Emit(logging.Events.Mirror.RecoverySucceeded, logging.WithAsset(repoName))
+			e.logger.Emit(logging.Events.Mirror.RecoverySucceeded, logging.WithRepo(repo))
 
 			return nil
 		}
@@ -305,7 +299,7 @@ func (e *Engine) syncMirror(ctx context.Context, repo domain.Repo) error {
 	if err := e.cleanupQuarantine(repo); err != nil {
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineCleanupFailed,
-			logging.WithAsset(repo.Key()),
+			logging.WithRepo(repo),
 			logging.WithError(err),
 		)
 	}
@@ -337,7 +331,7 @@ func (e *Engine) recoverCorruptMirror(
 	if err := os.RemoveAll(quarantine); err != nil {
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineCleanupFailed,
-			logging.WithAsset(repo.Key()),
+			logging.WithRepo(repo),
 			logging.WithError(err),
 		)
 	}

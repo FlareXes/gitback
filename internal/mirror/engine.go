@@ -147,7 +147,7 @@ func (e *Engine) logSyncSummary(
 }
 
 // summarizeOutcomes buckets outcomes into healthy/interrupted/failed using
-// the same rule health.populateAssets already uses (Cause ==
+// the same rule health.populateSyncStatus already uses (Cause ==
 // CauseCancelled, not just !LastSuccess).
 func summarizeOutcomes(outcomes []domain.Outcome) (healthy, interrupted, failed int) {
 	for _, o := range outcomes {

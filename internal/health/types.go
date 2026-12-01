@@ -5,8 +5,8 @@ type HealthReport struct {
 
 	Status string `json:"status"`
 
-	Repositories AssetHealth `json:"repositories"`
-	Gists        AssetHealth `json:"gists"`
+	Repositories KindHealth `json:"repositories"`
+	Gists        KindHealth `json:"gists"`
 
 	Quarantine QuarantineHealth `json:"quarantine"`
 
@@ -24,12 +24,14 @@ type HealthReport struct {
 	Recommendations []string `json:"recommendations,omitempty"`
 }
 
-type AssetHealth struct {
+// KindHealth summarises the last sync of one kind of mirror (all repositories,
+// or all gists).
+type KindHealth struct {
 	Total   int `json:"total"`
 	Healthy int `json:"healthy"`
 	Failed  int `json:"failed"`
 
-	// Interrupted counts assets whose last sync attempt was cancelled
+	// Interrupted counts mirrors whose last sync attempt was cancelled
 	// (domain.Outcome.Cause == domain.CauseCancelled) rather than
 	// genuinely failed. Deliberately excluded from Failed and from
 	// updateStatus's warning trigger — nothing is actually wrong; the
