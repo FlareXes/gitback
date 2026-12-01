@@ -1,6 +1,4 @@
-// internal/cmd/version.go
-
-package cmd
+package cli
 
 import (
 	"fmt"

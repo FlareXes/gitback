@@ -1,6 +1,4 @@
-// internal/cmd/signal.go
-
-package cmd
+package cli
 
 import (
 	"context"

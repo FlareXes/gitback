@@ -90,7 +90,7 @@ func populateAssets(cfg *config.Config, paths store.Paths, report *HealthReport)
 
 	// Gists are optional per config, so only count them if the user
 	// has gist backup enabled — otherwise report.Gists stays zeroed
-	// and PrintReport skips the section entirely.
+	// and the CLI renderer skips the section entirely.
 	if cfg.GitHub.BackupGists {
 		for _, gist := range data.Gists {
 			report.Gists.Total++

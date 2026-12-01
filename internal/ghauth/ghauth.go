@@ -7,6 +7,7 @@
 package ghauth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -122,4 +123,29 @@ func Diagnose(err error, resp *github.Response) (message string, ok bool) {
 
 	return "GitHub rejected the token (invalid, revoked, or insufficient permissions). " +
 		"Verify the token and its permissions, or generate a new one and run `gitback init --force`.", true
+}
+
+// Login asks GitHub who the token belongs to and returns that account's
+// login name. It is how `gitback init` proves a token works before
+// anything is saved.
+//
+// On an authentication failure the returned error already carries the
+// explanation from Diagnose (expired, revoked, ...), so callers can show it
+// as it is. Any other failure (network, rate limit) is wrapped unchanged.
+func Login(ctx context.Context, token string) (string, error) {
+
+	client, err := github.NewClient(github.WithAuthToken(token))
+	if err != nil {
+		return "", err
+	}
+
+	user, resp, err := client.Users.Get(ctx, "")
+	if err != nil {
+		if msg, ok := Diagnose(err, resp); ok {
+			return "", fmt.Errorf("github authentication failed: %s", msg)
+		}
+		return "", fmt.Errorf("github authentication failed: %w", err)
+	}
+
+	return user.GetLogin(), nil
 }

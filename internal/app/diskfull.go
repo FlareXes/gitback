@@ -1,6 +1,4 @@
-// internal/cmd/diskfull.go
-
-package cmd
+package app
 
 import (
 	"fmt"
@@ -19,18 +17,18 @@ import (
 // space, so an operator can see which volume) in addition to the
 // command's own failed event, which keeps started/failed/completed
 // accounting intact.
-func (rt *Runtime) fail(def logging.EventDef, err error) error {
+func (a *App) fail(def logging.EventDef, err error) error {
 
 	if !store.IsDiskFull(err) {
-		rt.Logger.Emit(def, logging.WithError(err))
+		a.Logger.Emit(def, logging.WithError(err))
 		return err
 	}
 
 	volumes := []string{
-		rt.Paths.StateDir,
-		rt.Config.Storage.MirrorRoot,
-		rt.Config.Snapshot.OutputDirectory,
-		rt.Paths.LogDir,
+		a.Paths.StateDir,
+		a.Config.Storage.MirrorRoot,
+		a.Config.Snapshot.OutputDirectory,
+		a.Paths.LogDir,
 	}
 
 	free := make(map[string]uint64, len(volumes))
@@ -45,14 +43,14 @@ func (rt *Runtime) fail(def logging.EventDef, err error) error {
 		}
 	}
 
-	rt.Logger.Emit(
+	a.Logger.Emit(
 		logging.Events.Filesystem.DiskFull,
 		logging.WithError(err),
 		logging.WithCause(domain.CauseDiskFull),
 		logging.WithDetails(map[string]any{"volumes_free_bytes": free}),
 	)
 
-	rt.Logger.Emit(def, logging.WithError(err), logging.WithCause(domain.CauseDiskFull))
+	a.Logger.Emit(def, logging.WithError(err), logging.WithCause(domain.CauseDiskFull))
 
 	// A quota failure can leave every volume looking fine; say so
 	// generically rather than naming nothing.

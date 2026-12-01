@@ -1,9 +1,6 @@
-// internal/cmd/root.go
-
-package cmd
+package cli
 
 import (
-	"github.com/flarexes/gitback/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -19,14 +16,6 @@ var rootCmd = &cobra.Command{
 	Long:          `GitBack is an unattended backup tool for your GitHub repositories and gists.`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
-}
-
-// homeFlag relocates the whole GitBack tree; see store.Resolve.
-var homeFlag string
-
-// resolvePaths is the single place commands obtain their Paths.
-func resolvePaths() (store.Paths, error) {
-	return store.Resolve(homeFlag)
 }
 
 func Execute() error {

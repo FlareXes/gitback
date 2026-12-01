@@ -1,6 +1,4 @@
-// internal/cmd/init_test.go
-
-package cmd
+package cli
 
 import (
 	"bufio"

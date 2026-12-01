@@ -1,6 +1,15 @@
-package health
+package cli
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/flarexes/gitback/internal/health"
+)
+
+// This file turns a health.HealthReport into the text `gitback health`
+// prints. It lives in the CLI layer on purpose: the health package
+// computes the report and returns data; only the layer that owns the
+// terminal decides how to display it. `--json` bypasses all of this.
 
 // maxListedOrphans caps how many names are printed per group in the
 // human report. If a token loses access, thousands of mirrors can be
@@ -33,7 +42,7 @@ func printOrphanNames(label string, names []string) {
 
 // printOrphans prints the "Not in inventory" section, or nothing when
 // there are no orphans.
-func printOrphans(o OrphanHealth) {
+func printOrphans(o health.OrphanHealth) {
 
 	if o.Mirrors.Count() == 0 && o.Quarantine.Count() == 0 {
 		return
@@ -45,7 +54,7 @@ func printOrphans(o OrphanHealth) {
 	fmt.Println()
 }
 
-func printOrphanGroup(title string, list OrphanList) {
+func printOrphanGroup(title string, list health.OrphanList) {
 
 	if list.Count() == 0 {
 		return
@@ -56,7 +65,8 @@ func printOrphanGroup(title string, list OrphanList) {
 	printOrphanNames("Gists", list.Gists)
 }
 
-func PrintReport(report *HealthReport) {
+// printHealthReport writes the human-readable report to stdout.
+func printHealthReport(report *health.HealthReport) {
 
 	fmt.Printf("Status: %s\n\n", report.Status)
 

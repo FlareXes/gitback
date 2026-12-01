@@ -1,6 +1,4 @@
-// internal/cmd/ownership_test.go
-
-package cmd
+package app
 
 import (
 	"context"
@@ -14,9 +12,9 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// instance builds a Runtime for one root whose storage is the given
+// instance builds an App for one root whose storage is the given
 // shared directories, the way two misconfigured instances would be.
-func instance(t *testing.T, mirrors, snapshots string) *Runtime {
+func instance(t *testing.T, mirrors, snapshots string) *App {
 	t.Helper()
 	paths := store.NewWithRoot(t.TempDir())
 	if err := paths.EnsureDirs(); err != nil {
@@ -31,7 +29,7 @@ func instance(t *testing.T, mirrors, snapshots string) *Runtime {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { logger.Close() })
-	return &Runtime{Config: &cfg, Paths: paths, Logger: logger}
+	return &App{Config: &cfg, Paths: paths, Logger: logger}
 }
 
 func TestClaimStorage_secondInstanceIsRefusedBeforeAnyWork(t *testing.T) {
@@ -45,8 +43,8 @@ func TestClaimStorage_secondInstanceIsRefusedBeforeAnyWork(t *testing.T) {
 
 	for name, run := range map[string]func() error{
 		"claimStorage": second.claimStorage,
-		"sync":         func() error { return executeSync(context.Background(), second) },
-		"snapshot":     func() error { return executeSnapshot(context.Background(), second, true) },
+		"sync":         func() error { return second.sync(context.Background()) },
+		"snapshot":     func() error { return second.snapshot(context.Background(), true) },
 	} {
 		err := run()
 		if err == nil || !strings.Contains(err.Error(), first.Paths.ConfigFile) {
