@@ -62,6 +62,9 @@ type MirrorEvents struct {
 	FsckStarted   EventDef
 	FsckCompleted EventDef
 	FsckFailed    EventDef
+	// FsckUnverified: fsck could not give a verdict (git missing, killed,
+	// permissions). The mirror is NOT judged corrupt and is left alone.
+	FsckUnverified EventDef
 
 	QuarantineStarted          EventDef
 	QuarantineCompleted        EventDef
@@ -323,6 +326,14 @@ var Events = EventCatalog{
 			Level:       Error,
 			Message:     "Mirror integrity check failed",
 			Remediation: "The mirror will be quarantined and gitback will attempt automatic recovery via a fresh clone.",
+		},
+
+		FsckUnverified: EventDef{
+			Component:   ComponentMirror,
+			Code:        "fsck_unverified",
+			Level:       Error,
+			Message:     "Mirror integrity check could not run to a verdict",
+			Remediation: "The mirror was left untouched, not quarantined. Fix the cause shown in the error (git not installed, a git ownership or permission problem, out of memory) and re-run `gitback sync`.",
 		},
 
 		QuarantineStarted: EventDef{
