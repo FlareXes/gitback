@@ -134,7 +134,7 @@ func Diagnose(err error, resp *github.Response) (message string, ok bool) {
 // as it is. Any other failure (network, rate limit) is wrapped unchanged.
 func Login(ctx context.Context, token string) (string, error) {
 
-	client, err := github.NewClient(github.WithAuthToken(token))
+	client, err := NewClient(token)
 	if err != nil {
 		return "", err
 	}
@@ -148,4 +148,11 @@ func Login(ctx context.Context, token string) (string, error) {
 	}
 
 	return user.GetLogin(), nil
+}
+
+// NewClient returns a GitHub API client that authenticates with token. It is
+// the only place GitBack builds one, so anything every request needs
+// (authentication today; timeouts or a User-Agent later) is set here.
+func NewClient(token string) (*github.Client, error) {
+	return github.NewClient(github.WithAuthToken(token))
 }

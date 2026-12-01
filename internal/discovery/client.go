@@ -7,6 +7,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
+	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
 	"github.com/google/go-github/v88/github"
@@ -29,7 +30,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 		return nil, fmt.Errorf("read github token: %w", err)
 	}
 
-	api, err := github.NewClient(github.WithAuthToken(token))
+	api, err := ghauth.NewClient(token)
 	if err != nil {
 		return nil, err
 	}

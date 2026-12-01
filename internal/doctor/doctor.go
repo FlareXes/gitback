@@ -17,7 +17,6 @@ import (
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
-	"github.com/google/go-github/v88/github"
 )
 
 // Generate runs every diagnostic doctor is able to run given whatever state
@@ -335,7 +334,7 @@ func checkGitHubToken(token string) []Check {
 		}}
 	}
 
-	client, err := github.NewClient(github.WithAuthToken(token))
+	client, err := ghauth.NewClient(token)
 	if err != nil {
 		return []Check{{
 			Name:           "github authentication",
