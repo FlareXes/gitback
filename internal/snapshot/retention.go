@@ -10,8 +10,75 @@ import (
 	"github.com/flarexes/gitback/internal/logging"
 )
 
+// archiveSuffix ends every snapshot file name. Partial snapshots carry
+// partialMarker just before it: "<stamp>.partial.tar.zst".
+const (
+	archiveSuffix = ".tar.zst"
+	partialMarker = ".partial"
+)
+
+// archiveName is the file name of a snapshot made at stamp (a
+// domain.FileStamp). A partial snapshot was made while some mirrors were
+// failing, so it is named differently and retention treats it differently.
+func archiveName(stamp string, partial bool) string {
+	if partial {
+		return stamp + partialMarker + archiveSuffix
+	}
+	return stamp + archiveSuffix
+}
+
+func isPartial(name string) bool {
+	return strings.HasSuffix(name, partialMarker+archiveSuffix)
+}
+
+// planRetention returns the snapshot file names to delete, given every
+// snapshot name in the directory and how many complete snapshots to keep.
+//
+// Two rules, both about never losing a good backup to a bad one:
+//
+//  1. Only complete snapshots count toward keep. A run of partial snapshots
+//     (some mirrors failing) must not push the last good ones out.
+//  2. A partial snapshot is kept until a complete snapshot newer than it
+//     exists; after that it is superseded and deleted. Partial snapshots
+//     are never the reason a complete one is deleted.
+//
+// Names start with a UTC timestamp, so sorting them sorts them in time.
+func planRetention(names []string, keep int) []string {
+
+	var complete, partial []string
+	for _, name := range names {
+		if isPartial(name) {
+			partial = append(partial, name)
+		} else {
+			complete = append(complete, name)
+		}
+	}
+
+	sort.Strings(complete)
+	sort.Strings(partial)
+
+	var toDelete []string
+
+	if len(complete) > keep {
+		toDelete = append(toDelete, complete[:len(complete)-keep]...)
+	}
+
+	if len(complete) > 0 {
+		newest := strings.TrimSuffix(complete[len(complete)-1], archiveSuffix)
+
+		for _, name := range partial {
+			stamp := strings.TrimSuffix(name, partialMarker+archiveSuffix)
+			if stamp < newest {
+				toDelete = append(toDelete, name)
+			}
+		}
+	}
+
+	return toDelete
+}
+
 // ApplyRetention removes old snapshots after a
-// successful snapshot creation.
+// successful snapshot creation (see planRetention for what is kept).
 //
 // Retention is disabled when configured <= 0.
 func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
@@ -42,27 +109,18 @@ func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 
 		name := entry.Name()
 
-		if !strings.HasSuffix(name, ".tar.zst") {
+		if !strings.HasSuffix(name, archiveSuffix) {
 			continue
 		}
 
-		snapshots = append(
-			snapshots,
-			name,
-		)
+		snapshots = append(snapshots, name)
 	}
 
-	//
-	// Snapshot filenames use timestamps.
-	// Lexical ordering matches chronological ordering.
-	//
-	sort.Strings(snapshots)
+	toDelete := planRetention(snapshots, snapshotRetentionCount)
 
-	if len(snapshots) <= snapshotRetentionCount {
+	if len(toDelete) == 0 {
 		return nil
 	}
-
-	toDelete := snapshots[:len(snapshots)-snapshotRetentionCount]
 
 	var deletedSnapshots []string
 	var deletedChecksums []string

@@ -80,7 +80,7 @@ gitback init --use-env-token
 | `gitback run`      | The full workflow: discover → sync → snapshot.                                                                        |
 | `gitback health`   | Report repository and gist status, quarantine, orphaned mirrors, snapshots, disk space, warnings and recommendations. |
 
-`gitback snapshot` refuses to run if any mirror's last sync failed. Run `gitback sync` again, or use `gitback snapshot --force` to archive anyway.
+`gitback snapshot` refuses to run if any repository or gist mirror's last sync failed. Run `gitback sync` again, or use `gitback snapshot --force` to archive anyway. A snapshot made that way is **partial**: it is named `<timestamp>.partial.tar.zst`, and it never triggers retention (see [Snapshots](#snapshots)). `gitback run` does the same on its own when some mirrors fail.
 
 Only one GitBack run can happen at a time. A second run is refused while the first holds the lock. `Ctrl+C` or `SIGTERM` stops a run cleanly: finished work is saved, and unfinished work is retried on the next run.
 
@@ -220,7 +220,7 @@ Each snapshot is named after its UTC creation time:
 2026-09-05T14-32-10Z.tar.zst.sha256
 ```
 
-The archive contains the whole mirror directory `(repos + gists)` plus `mirrors.json`. Quarantine is not included. The `.sha256` file is in standard `sha256sum` format. When `retention` is greater than 0, older snapshots are deleted after a new one succeeds.
+The archive contains the whole mirror directory `(repos + gists)` plus `mirrors.json`. Quarantine is not included. The `.sha256` file is in standard `sha256sum` format. When `retention` is greater than 0, older *complete* snapshots beyond that number are deleted after a new complete one succeeds. Partial snapshots do not count toward the number and never delete anything; one is removed only after a newer complete snapshot exists. A string of failing runs therefore cannot push your last good snapshots out.
 
 ## Restoring without GitBack
 
@@ -303,7 +303,7 @@ Start with `gitback doctor`, then `gitback health`, then the logs. Every warning
 | `cause: lock_held`                                           | Another GitBack run is in progress. Wait for it to finish. A crashed run never leaves a stale lock.                                                                                                                                           |
 | `cause: cancelled`, or `health` reports *interrupted* mirrors | A run was stopped (Ctrl+C, SIGTERM). This is not a failure. Run `gitback sync` again.                                                                                                                                                         |
 | `cause: auth_failure`                                        | The token is invalid, expired or missing a scope. See [Authentication](#authentication).                                                                                                                                                      |
-| Snapshot refused: mirror verification failed                 | Some mirrors failed their last sync. Run `gitback sync`, or use `gitback snapshot --force`.                                                                                                                                                   |
+| Snapshot refused: mirror verification failed                 | Some mirrors failed their last sync. Run `gitback sync`, or use `gitback snapshot --force` (makes a `.partial` snapshot).                                                                                                                      |
 | Mirrors in `quarantine/`                                     | GitBack found a corrupt mirror, moved it aside and re-cloned it. The quarantined copy is deleted only after the replacement is verified. GitBack never deletes quarantine otherwise.                                                          |
 | `health` lists *orphaned* mirrors                            | These mirrors exist on disk but the latest discovery no longer lists them. They may be deleted, renamed, or no longer visible to your token. They are kept as backups but no longer updated. Review them yourself. GitBack won't remove them. |
 

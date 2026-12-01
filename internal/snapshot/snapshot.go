@@ -51,6 +51,12 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		return err
 	}
 
+	// partial is true when some mirrors are failing and --force went ahead
+	// anyway. Such a snapshot is still worth having (the failing mirrors keep
+	// their last good copy), but it is named differently and never triggers
+	// retention, so it cannot push good snapshots out.
+	partial := false
+
 	// Verify mirror state
 	e.progress.Line("[1/5] Verifying mirrors")
 	if err := e.verifyMirrors(); err != nil {
@@ -65,12 +71,14 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 			logging.Events.Snapshot.VerificationFailed,
 			logging.WithRemediation("--force enabled; continuing despite verification failure"),
 		)
+
+		partial = true
 	}
 
 	timestamp := domain.FileStamp(e.now())
 
 	tarFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, timestamp+".tar")
-	archiveFile := tarFile + ".zst"
+	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, archiveName(timestamp, partial))
 	checksumFile := archiveFile + ".sha256"
 
 	// check if tarFile already exists to avoid collision
@@ -134,7 +142,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	e.progress.Line("[3/5] Compressing archive")
 
-	if err := e.compress(ctx, tarFile); err != nil {
+	if err := e.compress(ctx, tarFile, archiveFile); err != nil {
 		return err
 	}
 
@@ -163,14 +171,23 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	completed = true
 
-	// Apply retention policy.
-	e.progress.Line("[5/5] Applying retention policy")
-	if err := ApplyRetention(e.cfg, e.logger); err != nil {
-		e.logger.Emit(logging.Events.Snapshot.RetentionFailed, logging.WithError(err))
+	// Apply retention policy. A partial snapshot never prunes: deleting
+	// good snapshots to make room for an incomplete one is the wrong trade.
+	if partial {
+		e.progress.Line("[5/5] Retention skipped (snapshot is partial)")
+	} else {
+		e.progress.Line("[5/5] Applying retention policy")
+		if err := ApplyRetention(e.cfg, e.logger); err != nil {
+			e.logger.Emit(logging.Events.Snapshot.RetentionFailed, logging.WithError(err))
+		}
 	}
 
 	e.progress.Line("")
-	e.progress.Line("Snapshot saved at " + archiveFile)
+	if partial {
+		e.progress.Line("Partial snapshot saved at " + archiveFile + " (some mirrors failed)")
+	} else {
+		e.progress.Line("Snapshot saved at " + archiveFile)
+	}
 
 	e.logger.Emit(
 		logging.Events.Snapshot.Summary,
@@ -179,6 +196,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 			"archive":    archiveFile,
 			"checksum":   checksumFile,
 			"force_mode": force,
+			"partial":    partial,
 		}),
 	)
 
@@ -217,47 +235,34 @@ func (e *Engine) verifyMirrors() error {
 		return err
 	}
 
-	var failed []string
+	failedRepos := failedKeys(data.Repositories)
+	failedGists := failedKeys(data.Gists)
 
-	for _, repo := range data.Repositories {
-
-		if !repo.LastSuccess {
-
-			failed = append(
-				failed,
-				repo.Key,
-			)
-		}
-	}
-
-	if len(failed) > 0 {
+	if len(failedRepos)+len(failedGists) > 0 {
 
 		var builder strings.Builder
 
-		builder.WriteString(
-			"mirror verification failed\n\n",
-		)
+		builder.WriteString("mirror verification failed\n")
 
-		builder.WriteString(
-			"Failed repositories:\n",
-		)
+		for _, group := range []struct {
+			title string
+			keys  []string
+		}{
+			{"Failed repositories:", failedRepos},
+			{"Failed gists:", failedGists},
+		} {
+			if len(group.keys) == 0 {
+				continue
+			}
 
-		for _, repo := range failed {
-
-			fmt.Fprintf(
-				&builder,
-				" - %s\n",
-				repo,
-			)
+			builder.WriteString("\n" + group.title + "\n")
+			for _, key := range group.keys {
+				fmt.Fprintf(&builder, " - %s\n", key)
+			}
 		}
 
-		builder.WriteString(
-			"\nRun:\n  gitback sync\n",
-		)
-
-		builder.WriteString(
-			"\nOr create a snapshot anyway:\n  gitback snapshot --force",
-		)
+		builder.WriteString("\nRun:\n  gitback sync\n")
+		builder.WriteString("\nOr create a partial snapshot anyway:\n  gitback snapshot --force")
 
 		return fmt.Errorf("%s", builder.String())
 	}
@@ -265,6 +270,18 @@ func (e *Engine) verifyMirrors() error {
 	e.logger.Emit(logging.Events.Snapshot.VerificationPassed)
 
 	return nil
+}
+
+// failedKeys lists the repositories whose last sync failed. A mirror that
+// was merely interrupted is not failed: its previous copy is intact.
+func failedKeys(outcomes []domain.Outcome) []string {
+	var keys []string
+	for _, o := range outcomes {
+		if !o.LastSuccess && o.Cause != domain.CauseCancelled {
+			keys = append(keys, o.Key)
+		}
+	}
+	return keys
 }
 
 // Create a tar archive containing:
@@ -340,12 +357,15 @@ func (e *Engine) createTar(ctx context.Context, output string) error {
 }
 
 // Compress a tar archive using zstd.
-func (e *Engine) compress(ctx context.Context, tarFile string) error {
+// compress turns tarFile into archiveFile. The output is named explicitly
+// because a partial snapshot is not simply "<tar>.zst".
+func (e *Engine) compress(ctx context.Context, tarFile, archiveFile string) error {
 
 	cmd := exec.CommandContext(
 		ctx,
 		"zstd",
 		"-T2",
+		"-o", archiveFile,
 		tarFile,
 	)
 

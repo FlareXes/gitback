@@ -149,3 +149,72 @@ func TestCreateTar_archivesOnlyMirrorData(t *testing.T) {
 		})
 	}
 }
+
+// A failed gist must stop a snapshot just as a failed repository does, and
+// with --force the snapshot is made but marked partial and never prunes.
+func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	// A stand-in zstd that honours "-o OUTPUT INPUT", the way snapshot calls
+	// the real one, so this test needs no zstd binary.
+	shim := t.TempDir()
+	script := "#!/bin/sh\nout=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  shift\ndone\ncp \"$1\" \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	cfg.Snapshot.Retention = 1
+
+	for _, dir := range []string{
+		paths.StateDir, paths.LogDir,
+		cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory,
+	} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gist := domain.Outcome{Key: "gist/abc123", LastSuccess: false, Error: "boom"}
+	if err := store.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, []domain.Outcome{gist}); err != nil {
+		t.Fatal(err)
+	}
+
+	// An older complete snapshot that retention=1 would normally replace.
+	older := filepath.Join(cfg.Snapshot.OutputDirectory, "2020-01-01T00-00-00Z.tar.zst")
+	if err := os.WriteFile(older, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	engine := New(&cfg, paths, nil, nil)
+
+	// Without --force: refused, and the message names the gist.
+	err := engine.Create(context.Background(), false)
+	if err == nil || !strings.Contains(err.Error(), "gist/abc123") {
+		t.Fatalf("Create(force=false) error = %v, want a refusal naming gist/abc123", err)
+	}
+
+	// With --force: a partial snapshot is written and retention is skipped.
+	if err := engine.Create(context.Background(), true); err != nil {
+		t.Fatalf("Create(force=true) error = %v", err)
+	}
+
+	var partials int
+	entries, _ := os.ReadDir(cfg.Snapshot.OutputDirectory)
+	for _, e := range entries {
+		if isPartial(e.Name()) && strings.HasSuffix(e.Name(), archiveSuffix) {
+			partials++
+		}
+	}
+	if partials != 1 {
+		t.Errorf("found %d partial snapshots, want 1", partials)
+	}
+	if _, err := os.Stat(older); err != nil {
+		t.Errorf("a partial snapshot pruned an older complete one: %v", err)
+	}
+}
