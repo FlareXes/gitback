@@ -36,7 +36,7 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 		// to real corruption (non-zero exit). Without this check, an
 		// interrupted but perfectly healthy mirror would be quarantined
 		// for no reason.
-		if isCancelled(err) {
+		if domain.IsCancelled(err) {
 			e.logger.Emit(
 				logging.Events.Mirror.FsckInterrupted,
 				logging.WithAsset(repoName),

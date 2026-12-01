@@ -1,5 +1,3 @@
-// internal/mirror/mirror_test.go
-
 package mirror
 
 import (

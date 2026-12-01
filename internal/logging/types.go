@@ -1,5 +1,3 @@
-// internal/logging/types.go
-
 package logging
 
 import "github.com/flarexes/gitback/internal/domain"

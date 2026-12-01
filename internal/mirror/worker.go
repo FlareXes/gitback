@@ -1,5 +1,3 @@
-// internal/mirror/worker.go
-
 package mirror
 
 import (
@@ -41,7 +39,7 @@ func buildOutcome(key string, err error) domain.Outcome {
 	switch {
 	case store.IsDiskFull(err):
 		cause = domain.CauseDiskFull
-	case isCancelled(err):
+	case domain.IsCancelled(err):
 		cause = domain.CauseCancelled
 	}
 

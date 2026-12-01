@@ -1,5 +1,3 @@
-// internal/mirror/orphans_test.go
-
 package mirror
 
 import (

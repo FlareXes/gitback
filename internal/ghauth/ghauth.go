@@ -1,9 +1,3 @@
-// internal/ghauth/ghauth.go
-//
-// Package ghauth centralizes everything gitback knows about GitHub
-// token health: reading the expiration GitHub attaches to
-// authenticated API responses, and turning an authentication failure
-// into a message that explains what's actually wrong.
 package ghauth
 
 import (

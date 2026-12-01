@@ -1,5 +1,10 @@
 package domain
 
+import (
+	"context"
+	"errors"
+)
+
 // Cause is a small, fixed taxonomy of failure categories. Unlike Error
 // (the raw, free-text message from whatever failed), Cause is
 // machine-parseable and stable across versions and locales — this is
@@ -44,4 +49,11 @@ type Outcome struct {
 
 	Cause Cause  `json:"cause,omitempty"`
 	Error string `json:"error,omitempty"`
+}
+
+// IsCancelled reports whether err is (or wraps) a context cancellation or
+// timeout, as opposed to a genuine failure. Interrupted work is recorded as
+// CauseCancelled rather than as a fault.
+func IsCancelled(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

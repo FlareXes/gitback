@@ -1,5 +1,3 @@
-// internal/snapshot/snapshot.go
-
 package snapshot
 
 import (

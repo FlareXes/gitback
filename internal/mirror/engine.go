@@ -1,5 +1,3 @@
-// internal/mirror/engine.go
-
 package mirror
 
 import (

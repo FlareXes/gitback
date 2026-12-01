@@ -1,5 +1,3 @@
-// internal/mirror/quarantine_test.go
-
 package mirror
 
 import (

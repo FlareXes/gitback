@@ -55,6 +55,9 @@ output_directory = "/home/user/.local/share/gitback/snapshots"
 # .sha256 checksum files) are deleted automatically after each
 # successful snapshot.
 #
+# Default: 0 (keep everything). The 7 below is a suggestion, not the
+# default.
+#
 # Edge cases:
 #   0 or negative -> retention is disabled entirely; snapshots
 #                    accumulate forever. You are responsible for

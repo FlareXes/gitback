@@ -1,5 +1,3 @@
-// internal/logging/catalog.go
-//
 // This file is the single source of truth for every event gitback can
 // log. Logger.Emit only accepts an EventDef — there is no way to log a
 // bare string — so adding a new log line always means adding an entry

@@ -1,5 +1,3 @@
-// internal/snapshot/retention.go
-
 package snapshot
 
 import (

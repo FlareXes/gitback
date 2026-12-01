@@ -1,5 +1,3 @@
-// internal/mirror/orphans.go
-//
 // Orphan detection: finds mirrors on disk that the current inventory (`gitback discover`)
 // no longer lists. GitBack never deletes these. They are only reported,
 // via `gitback health`, and the user decides what to do.

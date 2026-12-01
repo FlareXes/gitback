@@ -118,7 +118,7 @@ func (a *App) discover(ctx context.Context) error {
 	}
 
 	if err := client.Discover(ctx); err != nil {
-		if isCancelled(err) {
+		if domain.IsCancelled(err) {
 			a.Logger.Emit(
 				logging.Events.GitHub.DiscoveryInterrupted,
 				logging.WithError(err),
@@ -143,7 +143,7 @@ func (a *App) sync(ctx context.Context) error {
 	engine := mirror.New(a.Config, a.Paths, a.Logger, a.progress)
 
 	if err := engine.Sync(ctx); err != nil {
-		if isCancelled(err) {
+		if domain.IsCancelled(err) {
 			a.Logger.Emit(
 				logging.Events.Sync.Interrupted,
 				logging.WithError(err),
@@ -168,7 +168,7 @@ func (a *App) snapshot(ctx context.Context, force bool) error {
 
 	engine := snapshot.New(a.Config, a.Paths, a.Logger, a.progress)
 	if err := engine.Create(ctx, force); err != nil {
-		if isCancelled(err) {
+		if domain.IsCancelled(err) {
 			a.Logger.Emit(
 				logging.Events.Snapshot.Interrupted,
 				logging.WithError(err),

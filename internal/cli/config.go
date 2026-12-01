@@ -3,7 +3,7 @@ package cli
 import (
 	"fmt"
 
-	examplecfg "github.com/flarexes/gitback/example"
+	"github.com/flarexes/gitback/internal/app"
 	"github.com/spf13/cobra"
 )
 
@@ -20,7 +20,7 @@ var configExampleCmd = &cobra.Command{
 		"file to use it as a starting point:\n\n" +
 		"  gitback config example > config.toml",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		fmt.Print(examplecfg.Config)
+		fmt.Print(app.ExampleConfig())
 		return nil
 	},
 }

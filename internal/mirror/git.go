@@ -1,5 +1,3 @@
-// internal/mirror/git.go
-
 package mirror
 
 import (

@@ -1,5 +1,3 @@
-// internal/mirror/worker_test.go
-
 package mirror
 
 import (

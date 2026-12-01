@@ -19,7 +19,7 @@ const modulePath = "github.com/flarexes/gitback"
 // means choosing its level here, which is the point: the test fails until
 // someone decides where the new package belongs.
 //
-//	0  domain, version, example   plain data and rules; import nothing of ours
+//	0  domain, version            plain data and rules; import nothing of ours
 //	1  logging, ghauth, store     one outside concern each: log, GitHub, disk
 //	2  config                     settings, built on store and logging
 //	3  discovery, doctor, health, mirror, snapshot   the engines
@@ -29,7 +29,6 @@ const modulePath = "github.com/flarexes/gitback"
 var layers = map[string]int{
 	"internal/domain":    0,
 	"internal/version":   0,
-	"example":            0,
 	"internal/logging":   1,
 	"internal/ghauth":    1,
 	"internal/store":     1,
@@ -59,7 +58,6 @@ var cliMayImport = map[string]bool{
 	"internal/doctor":  true, // report types, for printing
 	"internal/health":  true, // report types, for printing
 	"internal/version": true,
-	"example":          true,
 }
 
 // thirdParty confines each outside library to the packages that need it, so

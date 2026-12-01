@@ -1,5 +1,3 @@
-// internal/discovery/client.go
-
 package discovery
 
 import (

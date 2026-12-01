@@ -1,5 +1,3 @@
-// internal/logging/logger_test.go
-
 package logging
 
 import (

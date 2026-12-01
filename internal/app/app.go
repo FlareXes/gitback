@@ -1,9 +1,6 @@
 package app
 
 import (
-	"context"
-	"errors"
-
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
@@ -78,7 +75,8 @@ func (a *App) Close() {
 	}
 }
 
-// isCancelled reports whether err is (or wraps) a context cancellation.
-func isCancelled(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+// ExampleConfig returns the documented example config.toml that
+// `gitback config example` prints. It needs no installation.
+func ExampleConfig() string {
+	return config.Example
 }

@@ -1,5 +1,3 @@
-// internal/health/types.go
-
 package health
 
 type HealthReport struct {

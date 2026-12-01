@@ -1,5 +1,3 @@
-// internal/doctor/doctor_test.go
-
 package doctor
 
 import (

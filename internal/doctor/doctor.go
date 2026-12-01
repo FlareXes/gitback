@@ -1,6 +1,3 @@
-// internal/doctor/doctor.go
-// Package doctor provides health check and diagnostic functionality.
-
 package doctor
 
 import (

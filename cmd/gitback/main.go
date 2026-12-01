@@ -1,6 +1,3 @@
-// Package main is the entry point for the gitback CLI.
-// cmd/gitback/main.go
-
 package main
 
 import (

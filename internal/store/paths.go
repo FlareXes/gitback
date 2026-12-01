@@ -1,5 +1,3 @@
-// internal/store/paths.go
-
 package store
 
 import (

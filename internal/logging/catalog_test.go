@@ -1,5 +1,3 @@
-// internal/logging/catalog_test.go
-
 package logging
 
 import (
