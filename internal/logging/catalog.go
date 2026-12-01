@@ -91,14 +91,20 @@ type SyncEvents struct {
 	Failed    EventDef
 	Summary   EventDef
 
+	// CompletedWithFailures: the sync ran to the end but some mirrors failed.
+	CompletedWithFailures EventDef
+
 	Interrupted EventDef
 }
 
 type SnapshotEvents struct {
-	Started     EventDef
-	Completed   EventDef
-	Failed      EventDef
-	Interrupted EventDef
+	Started   EventDef
+	Completed EventDef
+	// CompletedPartial: a snapshot was written while some mirrors were
+	// failing (--force). It is named *.partial.tar.zst and never prunes.
+	CompletedPartial EventDef
+	Failed           EventDef
+	Interrupted      EventDef
 
 	VerificationStarted EventDef
 	VerificationPassed  EventDef
@@ -461,6 +467,13 @@ var Events = EventCatalog{
 			Level:     Info,
 			Message:   "Sync run summary",
 		},
+		CompletedWithFailures: EventDef{
+			Component:   ComponentSync,
+			Code:        "completed_with_failures",
+			Level:       Warn,
+			Message:     "Sync finished but some mirrors failed",
+			Remediation: "Run `gitback health` to see which mirrors failed and why. Failed mirrors keep their last good copy.",
+		},
 
 		Interrupted: EventDef{
 			Component:   ComponentSync,
@@ -483,6 +496,13 @@ var Events = EventCatalog{
 			Code:      "completed",
 			Level:     Info,
 			Message:   "Snapshot creation completed",
+		},
+		CompletedPartial: EventDef{
+			Component:   ComponentSnapshot,
+			Code:        "completed_partial",
+			Level:       Warn,
+			Message:     "Snapshot created, but some mirrors were failing",
+			Remediation: "The snapshot is marked partial and did not prune older snapshots. Run `gitback sync`, then `gitback snapshot`, to make a complete one.",
 		},
 		Failed: EventDef{
 			Component:   ComponentSnapshot,

@@ -8,6 +8,18 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
+// Problems is how many checks failed. Doctor itself never fails because of
+// them; the caller decides what a failed check means for its exit status.
+func (r *DoctorResult) Problems() int {
+	n := 0
+	for _, c := range r.Report.Checks {
+		if !c.Success {
+			n++
+		}
+	}
+	return n
+}
+
 // DoctorResult is what Doctor found, plus anything that went wrong while
 // recording it.
 type DoctorResult struct {

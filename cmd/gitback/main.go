@@ -8,8 +8,15 @@ import (
 )
 
 func main() {
-	if err := cli.Execute(); err != nil {
+	err := cli.Execute()
+
+	switch cli.ExitCode(err) {
+	case cli.ExitOK:
+	case cli.ExitPartial:
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
+		os.Exit(cli.ExitPartial)
+	default:
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
-		os.Exit(1)
+		os.Exit(cli.ExitError)
 	}
 }

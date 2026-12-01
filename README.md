@@ -117,6 +117,18 @@ min_keep = 10                                 # Always keep N newest log files
 
 ## Scheduling
 
+### Exit status
+
+A scheduler can alert on the exit status of `gitback`:
+
+| Status | Meaning |
+| ------ | ------- |
+| `0` | Everything worked. |
+| `1` | The command could not do its job: bad config, no token, a failed check in `doctor`, a full disk, a lock held by another run. |
+| `2` | The command ran to the end, but not everything is well: `sync` or `run` finished with some mirrors failed, `snapshot --force` made a partial snapshot, or `health` reported a warning or critical status. |
+
+Status `2` means your data is mostly safe: failed mirrors keep their last good copy, and a partial snapshot never deletes older ones. `gitback health` says which mirrors failed and why. With systemd, `SuccessExitStatus=2` makes a degraded run count as success if you would rather alert on `health` yourself.
+
 ### Cron
 
 ```bash

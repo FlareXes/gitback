@@ -55,6 +55,7 @@ var sameLayerAllowed = map[string][]string{
 // that is what makes app the single place a use-case is defined.
 var cliMayImport = map[string]bool{
 	"internal/app":     true,
+	"internal/domain":  true, // shared types (PartialError, Progress)
 	"internal/doctor":  true, // report types, for printing
 	"internal/health":  true, // report types, for printing
 	"internal/version": true,

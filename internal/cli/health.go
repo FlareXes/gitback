@@ -28,11 +28,16 @@ var healthCmd = &cobra.Command{
 			if healthJSON {
 				encoder := json.NewEncoder(os.Stdout)
 				encoder.SetIndent("", "  ")
-				return encoder.Encode(report)
+				if err := encoder.Encode(report); err != nil {
+					return err
+				}
+			} else {
+				printHealthReport(report)
 			}
 
-			printHealthReport(report)
-			return nil
+			// Exit status 2 when the report found problems, so cron and
+			// systemd can alert on it.
+			return app.HealthResult(report)
 		})
 	},
 }

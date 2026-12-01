@@ -31,6 +31,12 @@ var doctorCmd = &cobra.Command{
 
 		printDoctorReport(result.Report)
 
+		// Doctor exists to say whether GitBack can work here. A failed check
+		// means it cannot, which is an error (status 1), not a degraded run.
+		if n := result.Problems(); n > 0 {
+			return fmt.Errorf("doctor found %d problem(s)", n)
+		}
+
 		return nil
 	},
 }

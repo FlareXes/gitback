@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -200,8 +201,10 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 	}
 
 	// With --force: a partial snapshot is written and retention is skipped.
-	if err := engine.Create(context.Background(), true); err != nil {
-		t.Fatalf("Create(force=true) error = %v", err)
+	// The snapshot is written, and the result says it is partial.
+	var partialErr *domain.PartialError
+	if err := engine.Create(context.Background(), true); !errors.As(err, &partialErr) {
+		t.Fatalf("Create(force=true) error = %v, want a *domain.PartialError", err)
 	}
 
 	var partials int

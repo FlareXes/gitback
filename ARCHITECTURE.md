@@ -57,7 +57,7 @@ package must **not** do.
 1. **Imports go down.** One narrow exception: `health` reuses the orphan
    scanner from `mirror`.
 2. **The command line talks to `app`.** `cli` does not import the engines,
-   `config`, `store` or `logging`. If a command needs behaviour, put it in
+   `config`, `store` or `logging` (it may use the shared types in `domain`). If a command needs behaviour, put it in
    `app` (or an engine) and let `cli` ask for it.
 3. **Only `cli` prints.** Libraries return data and errors. When a long
    operation has something to tell the person (`[3/5] Compressing archive`),

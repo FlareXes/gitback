@@ -59,6 +59,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	// Verify mirror state
 	e.progress.Line("[1/5] Verifying mirrors")
+	unhealthy := 0
 	if err := e.verifyMirrors(); err != nil {
 
 		e.logger.Emit(logging.Events.Snapshot.VerificationFailed, logging.WithError(err))
@@ -73,6 +74,11 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		)
 
 		partial = true
+
+		var u *unhealthyMirrors
+		if errors.As(err, &u) {
+			unhealthy = u.count
+		}
 	}
 
 	timestamp := domain.FileStamp(e.now())
@@ -200,8 +206,23 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		}),
 	)
 
+	if partial {
+		return &domain.PartialError{
+			Summary: fmt.Sprintf("partial snapshot created: %d mirror(s) were failing", unhealthy),
+		}
+	}
+
 	return nil
 }
+
+// unhealthyMirrors is the verification failure: how many mirrors failed and
+// the message to show. Create uses the count to describe a forced snapshot.
+type unhealthyMirrors struct {
+	count int
+	msg   string
+}
+
+func (u *unhealthyMirrors) Error() string { return u.msg }
 
 // verifyDependencies checks if required system dependencies are available.
 func (e *Engine) verifyDependencies() error {
@@ -264,7 +285,7 @@ func (e *Engine) verifyMirrors() error {
 		builder.WriteString("\nRun:\n  gitback sync\n")
 		builder.WriteString("\nOr create a partial snapshot anyway:\n  gitback snapshot --force")
 
-		return fmt.Errorf("%s", builder.String())
+		return &unhealthyMirrors{count: len(failedRepos) + len(failedGists), msg: builder.String()}
 	}
 
 	e.logger.Emit(logging.Events.Snapshot.VerificationPassed)

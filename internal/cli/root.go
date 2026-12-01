@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"errors"
+
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/spf13/cobra"
 )
 
@@ -20,6 +23,28 @@ var rootCmd = &cobra.Command{
 
 func Execute() error {
 	return rootCmd.Execute()
+}
+
+// Exit statuses. A scheduler (cron, systemd) can alert on anything but 0,
+// and tell a broken run from a degraded one.
+const (
+	ExitOK      = 0 // everything worked
+	ExitError   = 1 // the command could not do its job
+	ExitPartial = 2 // it ran to the end, but some mirrors failed or health found problems
+)
+
+// ExitCode is the exit status for the error a command returned.
+func ExitCode(err error) int {
+	var partial *domain.PartialError
+
+	switch {
+	case err == nil:
+		return ExitOK
+	case errors.As(err, &partial):
+		return ExitPartial
+	default:
+		return ExitError
+	}
 }
 
 func init() {

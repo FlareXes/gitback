@@ -117,7 +117,25 @@ func (e *Engine) Sync(parent context.Context) error {
 		return ctx.Err()
 	}
 
+	// The run completed; say so if some mirrors did not. State is saved and
+	// the other mirrors are fine, so this is not an error to retry but a
+	// result the caller must not mistake for a clean sync.
+	_, _, repoFailed := summarizeOutcomes(repositories)
+	_, _, gistFailed := summarizeOutcomes(gists)
+	if failed := repoFailed + gistFailed; failed > 0 {
+		return &domain.PartialError{
+			Summary: fmt.Sprintf("sync finished but %d %s failed; run `gitback health` for details", failed, plural(failed, "mirror", "mirrors")),
+		}
+	}
+
 	return nil
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func (e *Engine) logSyncSummary(

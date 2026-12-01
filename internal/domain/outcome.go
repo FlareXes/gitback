@@ -51,6 +51,18 @@ type Outcome struct {
 	Error string `json:"error,omitempty"`
 }
 
+// PartialError says an operation ran to the end but not everything in it
+// worked: some mirrors failed to sync, a snapshot was made without all
+// mirrors healthy, or health found problems. It is not a crash. The command
+// line turns it into exit status 2, so a scheduler can tell "degraded" from
+// "broken" (status 1).
+type PartialError struct {
+	// Summary is the whole message, e.g. "sync finished: 3 mirrors failed".
+	Summary string
+}
+
+func (e *PartialError) Error() string { return e.Summary }
+
 // IsCancelled reports whether err is (or wraps) a context cancellation or
 // timeout, as opposed to a genuine failure. Interrupted work is recorded as
 // CauseCancelled rather than as a fault.

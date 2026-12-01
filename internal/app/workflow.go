@@ -31,10 +31,32 @@ func (a *App) Run(ctx context.Context) error {
 		if err := a.discover(ctx); err != nil {
 			return err
 		}
-		if err := a.sync(ctx); err != nil {
+
+		// Some failed mirrors do not stop the run: they keep their last good
+		// copy, and the rest of the backup is still worth making. The result
+		// is remembered and returned last, so the exit status says "partial".
+		var partial *domain.PartialError
+
+		if err := a.sync(ctx); err != nil && !errors.As(err, &partial) {
 			return err
 		}
-		return a.snapshot(ctx, true)
+
+		// Forced, so that failed mirrors yield a partial snapshot (which never
+		// prunes) instead of no snapshot at all.
+		if err := a.snapshot(ctx, true); err != nil {
+			var snapshotPartial *domain.PartialError
+			if !errors.As(err, &snapshotPartial) {
+				return err
+			}
+			if partial == nil {
+				partial = snapshotPartial
+			}
+		}
+
+		if partial != nil {
+			return partial
+		}
+		return nil
 	})
 }
 
@@ -152,6 +174,14 @@ func (a *App) sync(ctx context.Context) error {
 			return err
 		}
 
+		// The sync ran to the end but some mirrors failed: a result, not a
+		// crash. State is saved; pass it up unchanged for exit status 2.
+		var partial *domain.PartialError
+		if errors.As(err, &partial) {
+			a.Logger.Emit(logging.Events.Sync.CompletedWithFailures)
+			return err
+		}
+
 		return a.fail(logging.Events.Sync.Failed, err)
 	}
 
@@ -174,6 +204,12 @@ func (a *App) snapshot(ctx context.Context, force bool) error {
 				logging.WithError(err),
 				logging.WithCause(domain.CauseCancelled),
 			)
+			return err
+		}
+
+		var partial *domain.PartialError
+		if errors.As(err, &partial) {
+			a.Logger.Emit(logging.Events.Snapshot.CompletedPartial)
 			return err
 		}
 

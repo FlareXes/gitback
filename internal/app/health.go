@@ -1,6 +1,9 @@
 package app
 
 import (
+	"fmt"
+
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/health"
 	"github.com/flarexes/gitback/internal/logging"
 )
@@ -21,4 +24,17 @@ func (a *App) Health() (*health.HealthReport, error) {
 	)
 
 	return report, nil
+}
+
+// HealthResult is the exit-status view of a report: nil when healthy, a
+// *domain.PartialError when the report found problems. Call it after the
+// report has been shown.
+func HealthResult(report *health.HealthReport) error {
+	if report.Status == "healthy" {
+		return nil
+	}
+
+	return &domain.PartialError{
+		Summary: fmt.Sprintf("health status is %s (%d warnings); see the report above", report.Status, len(report.Warnings)),
+	}
 }
