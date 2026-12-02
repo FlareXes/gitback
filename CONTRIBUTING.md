@@ -7,7 +7,7 @@ where things go and why.
 
 ## Build and test
 
-You need Go 1.25 or newer. Some tests run `git`, `tar` or `zstd`; those tests
+You need Go 1.26 or newer. Some tests run `git`, `tar` or `zstd`; those tests
 skip themselves when the program is missing, and `gitback doctor` tells you
 what your machine lacks.
 

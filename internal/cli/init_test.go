@@ -17,7 +17,7 @@ func TestResolveInitToken_useEnvToken_readsFromEnvironment(t *testing.T) {
 	// it — a nil reader makes any accidental read attempt fail loudly
 	// (a panic) rather than silently succeeding against test input
 	// that happens to be present.
-	token, err := resolveInitToken(true, nil)
+	token, err := resolveInitToken(true, nil, notATerminal)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestResolveInitToken_useEnvToken_missingVar_failsFast(t *testing.T) {
 
 	t.Setenv("GITBACK_TOKEN", "")
 
-	if _, err := resolveInitToken(true, nil); err == nil {
+	if _, err := resolveInitToken(true, nil, notATerminal); err == nil {
 		t.Fatal("expected an error when GITBACK_TOKEN is unset, got nil")
 	}
 }
@@ -45,7 +45,7 @@ func TestResolveInitToken_interactive_readsFromStdin(t *testing.T) {
 
 	reader := bufio.NewReader(strings.NewReader("ghp_from_stdin\n"))
 
-	token, err := resolveInitToken(false, reader)
+	token, err := resolveInitToken(false, reader, notATerminal)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -61,16 +61,20 @@ func TestResolveInitToken_interactive_emptyInput_returnsError(t *testing.T) {
 
 	reader := bufio.NewReader(strings.NewReader("\n"))
 
-	if _, err := resolveInitToken(false, reader); err == nil {
+	if _, err := resolveInitToken(false, reader, notATerminal); err == nil {
 		t.Fatal("expected an error for empty token input, got nil")
 	}
 }
+
+// notATerminal is a file descriptor that is not a terminal, so tests never
+// touch the real one.
+const notATerminal = -1
 
 // A token piped in without a final newline (`printf %s "$T" | gitback init`)
 // is accepted.
 func TestResolveInitToken_interactive_acceptsLastLineWithoutNewline(t *testing.T) {
 
-	token, err := resolveInitToken(false, bufio.NewReader(strings.NewReader("ghp_no_newline")))
+	token, err := resolveInitToken(false, bufio.NewReader(strings.NewReader("ghp_no_newline")), notATerminal)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -81,7 +85,7 @@ func TestResolveInitToken_interactive_acceptsLastLineWithoutNewline(t *testing.T
 
 func TestResolveInitToken_interactive_closedInputIsAnError(t *testing.T) {
 
-	if _, err := resolveInitToken(false, bufio.NewReader(strings.NewReader(""))); err == nil {
+	if _, err := resolveInitToken(false, bufio.NewReader(strings.NewReader("")), notATerminal); err == nil {
 		t.Fatal("expected an error when input ends before a token")
 	}
 }

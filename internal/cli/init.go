@@ -13,6 +13,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/app"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 var (
@@ -49,7 +50,7 @@ init won't prompt, and nothing is written to the token file.`,
 			Force:     initForce,
 			SaveToken: !initUseEnvToken,
 			Token: func() (string, error) {
-				return resolveInitToken(initUseEnvToken, bufio.NewReader(os.Stdin))
+				return resolveInitToken(initUseEnvToken, bufio.NewReader(os.Stdin), int(os.Stdin.Fd()))
 			},
 		}, printLine)
 		if err != nil {
@@ -81,7 +82,7 @@ init won't prompt, and nothing is written to the token file.`,
 //
 // stdin is only read when useEnvToken is false; pass nil safely when
 // useEnvToken is true.
-func resolveInitToken(useEnvToken bool, stdin *bufio.Reader) (string, error) {
+func resolveInitToken(useEnvToken bool, stdin *bufio.Reader, stdinFD int) (string, error) {
 
 	if useEnvToken {
 
@@ -112,7 +113,7 @@ func resolveInitToken(useEnvToken bool, stdin *bufio.Reader) (string, error) {
 	fmt.Println("")
 	fmt.Print("GitHub token (input is hidden): ")
 
-	token, err := readSecretLine(stdin)
+	token, err := readSecretLine(stdin, stdinFD)
 	if err != nil {
 		return "", err
 	}
@@ -127,50 +128,55 @@ func resolveInitToken(useEnvToken bool, stdin *bufio.Reader) (string, error) {
 // errPromptInterrupted means the person pressed Ctrl+C at a prompt.
 var errPromptInterrupted = errors.New("interrupted")
 
-// readSecretLine reads one line of input without echoing it when standard
-// input is a terminal; when it is piped or redirected it just reads the line.
-// A final line without a newline is accepted, so `printf %s "$TOKEN" |
-// gitback init` works.
-//
-// Echo is switched off for the read only, and restored on every way out,
-// including Ctrl+C: GitBack handles the signal itself during the read so the
-// person's terminal is never left silent.
-func readSecretLine(in *bufio.Reader) (string, error) {
+// readSecretLine reads one line without echoing it when fd is a terminal; when
+// input is piped or redirected it just reads the line from in. A final line
+// without a newline is accepted, so `printf %s "$TOKEN" | gitback init` works.
+func readSecretLine(in *bufio.Reader, fd int) (string, error) {
 
-	restore, hidden := disableEcho(int(os.Stdin.Fd()))
-	if hidden {
-		defer restore()
-
-		// The person's Enter key is not echoed either, so end their line.
-		defer fmt.Println()
-	}
-
-	type result struct {
-		line string
-		err  error
-	}
-
-	done := make(chan result, 1)
-	go func() {
+	if !term.IsTerminal(fd) {
 		line, err := in.ReadString('\n')
-		done <- result{line, err}
-	}()
+		line = strings.TrimSpace(line)
+
+		if err != nil && (!errors.Is(err, io.EOF) || line == "") {
+			return "", err
+		}
+
+		return line, nil
+	}
+
+	// ReadPassword restores the terminal when it returns, but Ctrl+C ends the
+	// process before it gets the chance and would leave the person's terminal
+	// silent. So catch the signal, put the terminal back ourselves, and stop.
+	state, err := term.GetState(fd)
+	if err != nil {
+		return "", err
+	}
 
 	interrupt := make(chan os.Signal, 1)
 	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(interrupt)
 
+	type result struct {
+		secret []byte
+		err    error
+	}
+
+	done := make(chan result, 1)
+	go func() {
+		secret, err := term.ReadPassword(fd)
+		done <- result{secret, err}
+	}()
+
+	// The Enter key is not echoed either, so end the person's line.
+	defer fmt.Println()
+
 	select {
 	case <-interrupt:
+		_ = term.Restore(fd, state)
 		return "", errPromptInterrupted
+
 	case r := <-done:
-		line := strings.TrimSpace(r.line)
-
-		if r.err != nil && (!errors.Is(r.err, io.EOF) || line == "") {
-			return "", r.err
-		}
-
-		return line, nil
+		return strings.TrimSpace(string(r.secret)), r.err
 	}
 }
 
