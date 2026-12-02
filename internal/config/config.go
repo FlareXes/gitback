@@ -194,7 +194,18 @@ func ReadConfig(paths store.Paths, cfg *Config) error {
 		return err
 	}
 
-	return v.Unmarshal(cfg)
+	// Exact: a key GitBack does not know is an error, not something to skip.
+	// A typo such as `retry_atempts` or `prune = true` under the wrong table
+	// would otherwise leave the default in force while the file reads as if
+	// the setting were on, which for a backup tool fails silently.
+	if err := v.UnmarshalExact(cfg); err != nil {
+		return fmt.Errorf(
+			"%s has settings GitBack does not recognise; check spelling and which [table] each setting is under: %w",
+			paths.ConfigFile, err,
+		)
+	}
+
+	return nil
 }
 
 // ReadToken reads the GitHub token from GITBACK_TOKEN or the Paths'

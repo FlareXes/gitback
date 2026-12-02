@@ -94,7 +94,7 @@ Only one GitBack run can happen at a time. A second run is refused while the fir
 
 The annotated reference with every setting is `gitback config example`.
 
-These are the defaults:
+These are the defaults. A setting GitBack does not recognise (a typo, or a setting under the wrong `[table]`) is an error, not something silently ignored, so a misspelt `prune` can never leave you thinking it is on:
 
 ```toml
 [github]

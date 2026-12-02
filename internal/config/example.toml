@@ -6,6 +6,9 @@
 # automatically — this file exists purely as a reference for tuning
 # it afterward.
 #
+# A setting that is not in this file is an error: GitBack refuses to start
+# rather than ignore a typo or a setting under the wrong [table].
+#
 # Anything NOT in this file (log file location, token file, lock file,
 # state directory, etc.) is fixed by GitBack and is not configurable —
 # see internal/store/paths.go if you're curious why.
