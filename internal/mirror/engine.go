@@ -22,6 +22,11 @@ type Engine struct {
 	// local directory instead of GitHub.
 	remoteURL func(domain.Repo) string
 
+	// protocols is git's GIT_ALLOW_PROTOCOL: which transports git may use.
+	// GitBack only ever needs https. Tests that clone from a local path
+	// widen it.
+	protocols string
+
 	// now is the clock, replaced in tests.
 	now func() time.Time
 
@@ -45,6 +50,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 		token:  token,
 
 		remoteURL: domain.Repo.CloneURL,
+		protocols: "https",
 		now:       time.Now,
 		progress:  progress,
 	}

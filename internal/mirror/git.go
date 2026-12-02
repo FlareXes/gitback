@@ -23,7 +23,7 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 		cmd := exec.CommandContext(
 			ctx,
 			"git",
-			args...,
+			append(append([]string{}, gitSafetyArgs...), args...)...,
 		)
 		cmd.Env = env
 

@@ -49,6 +49,8 @@ GitBack will prompt for your token and save it to `github.token` in its state di
 - **Classic PAT:** `repo` scope
 - **Fine-Grained PAT:** All repositories, `Contents: Read-only`, `Metadata: Read-only`
 
+**How the token reaches git.** GitBack hands the token to `git` through `GIT_ASKPASS` and runs every `git` command with your own git configuration switched off (`GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` point at `/dev/null`) and with `GIT_CONFIG_*`, `GIT_DIR`, `GIT_SSH*` and similar variables removed. A global credential helper therefore never sees the token (and cannot save it to disk), and a global `url.<base>.insteadOf` rule cannot redirect a clone. Git is limited to the `https` transport. Proxy and certificate variables (`HTTPS_PROXY`, `GIT_SSL_CAINFO`) are kept.
+
 ### Token from Environment (CI/CD, automation)
 
 Best for: non-interactive environments, shared servers

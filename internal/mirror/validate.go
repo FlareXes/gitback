@@ -83,11 +83,9 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 	fsck := exec.CommandContext(
 		ctx,
 		"git",
-		"-C",
-		target,
-		"fsck",
-		"--no-dangling",
+		append(append([]string{}, gitSafetyArgs...), "-C", target, "fsck", "--no-dangling")...,
 	)
+	fsck.Env = e.isolatedGitEnv()
 
 	output, err := fsck.CombinedOutput()
 	if err != nil {

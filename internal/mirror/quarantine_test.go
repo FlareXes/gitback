@@ -51,6 +51,10 @@ func newSyncEngine(t *testing.T, remote string) *Engine {
 	e := New(cfg, paths, nil, nil)
 	e.remoteURL = func(domain.Repo) string { return remote }
 
+	// The tests clone from a local path, which git treats as the "file"
+	// transport; production allows https only.
+	e.protocols = "https:file"
+
 	return e
 }
 
