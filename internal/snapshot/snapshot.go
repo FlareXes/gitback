@@ -128,6 +128,14 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		}
 	}()
 
+	// Create the intermediate file ourselves, owner-only and refusing to
+	// reuse an existing one, so the archive is never readable by others
+	// (tar would otherwise follow the process umask) and a file that appeared
+	// since the check above is not overwritten.
+	if err := createPrivateFile(tarFile); err != nil {
+		return err
+	}
+
 	// Create tar archive.
 	e.logger.Emit(logging.Events.Snapshot.ArchiveStarted)
 
@@ -149,6 +157,13 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	e.progress.Line("[3/5] Compressing archive")
 
 	if err := e.compress(ctx, tarFile, archiveFile); err != nil {
+		return err
+	}
+
+	// A snapshot is only a backup if it can be read back. Test the
+	// compressed file before it is checksummed and before retention can
+	// delete older snapshots on the strength of it.
+	if err := e.testArchive(ctx, archiveFile); err != nil {
 		return err
 	}
 
@@ -404,7 +419,38 @@ func (e *Engine) compress(ctx context.Context, tarFile, archiveFile string) erro
 		)
 	}
 
+	// zstd copies the input file's mode today; do not depend on that.
+	return os.Chmod(archiveFile, 0o600)
+}
+
+// testArchive runs `zstd -t` on the finished archive, which decompresses it
+// to nowhere and checks every block's checksum. A truncated or corrupt
+// archive is an error here rather than a surprise at restore time.
+func (e *Engine) testArchive(ctx context.Context, archiveFile string) error {
+
+	out, err := exec.CommandContext(ctx, "zstd", "-t", "-q", archiveFile).CombinedOutput()
+	if err != nil {
+
+		if ctx.Err() != nil {
+			return fmt.Errorf("archive test interrupted: %w", ctx.Err())
+		}
+
+		return fmt.Errorf("snapshot failed its integrity test: %s", strings.TrimSpace(string(out)))
+	}
+
 	return nil
+}
+
+// createPrivateFile creates path with mode 0600 and fails if it already
+// exists.
+func createPrivateFile(path string) error {
+
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+
+	return f.Close()
 }
 
 // Generate a SHA-256 checksum for a file.

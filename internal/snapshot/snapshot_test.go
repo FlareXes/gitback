@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -162,7 +163,7 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 	// A stand-in zstd that honours "-o OUTPUT INPUT", the way snapshot calls
 	// the real one, so this test needs no zstd binary.
 	shim := t.TempDir()
-	script := "#!/bin/sh\nout=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  shift\ndone\ncp \"$1\" \"$out\"\n"
+	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\n"
 	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -219,5 +220,97 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 	}
 	if _, err := os.Stat(older); err != nil {
 		t.Errorf("a partial snapshot pruned an older complete one: %v", err)
+	}
+}
+
+// Snapshots hold every private repository the account has, so they must be
+// readable by their owner only, whatever the process umask says.
+func TestCreate_snapshotFilesAreOwnerOnly(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	shim := t.TempDir()
+	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\nchmod 644 \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// A permissive umask, as many systems and services run with.
+	old := syscall.Umask(0o022)
+	defer syscall.Umask(old)
+
+	if err := New(&cfg, paths, nil, nil).Create(context.Background(), false); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	entries, _ := os.ReadDir(cfg.Snapshot.OutputDirectory)
+	if len(entries) != 2 { // archive + checksum
+		t.Fatalf("expected archive and checksum, got %d entries", len(entries))
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("%s has mode %o, want 600", e.Name(), mode)
+		}
+	}
+}
+
+// A corrupt archive must fail the snapshot, leave nothing behind, and not
+// reach retention.
+func TestCreate_archiveFailingItsTestIsRejected(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	shim := t.TempDir()
+	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\nif [ -n \"$test\" ]; then echo 'Decoding error' >&2; exit 1; fi\ncp \"$1\" \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	cfg.Snapshot.Retention = 1
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	older := filepath.Join(cfg.Snapshot.OutputDirectory, "2020-01-01T00-00-00Z.tar.zst")
+	if err := os.WriteFile(older, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := New(&cfg, paths, nil, nil).Create(context.Background(), false)
+	if err == nil || !strings.Contains(err.Error(), "integrity test") {
+		t.Fatalf("Create() error = %v, want an integrity-test failure", err)
+	}
+
+	entries, _ := os.ReadDir(cfg.Snapshot.OutputDirectory)
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(older) {
+		t.Errorf("directory should hold only the older snapshot, got %v", entries)
 	}
 }

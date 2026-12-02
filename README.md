@@ -233,7 +233,7 @@ Each snapshot is named after its UTC creation time:
 2026-09-05T14-32-10Z.tar.zst.sha256
 ```
 
-The archive contains the whole mirror directory `(repos + gists)` plus `mirrors.json`. Quarantine is not included. The `.sha256` file is in standard `sha256sum` format. When `retention` is greater than 0, older *complete* snapshots beyond that number are deleted after a new complete one succeeds. Partial snapshots do not count toward the number and never delete anything; one is removed only after a newer complete snapshot exists. A string of failing runs therefore cannot push your last good snapshots out.
+The archive contains the whole mirror directory `(repos + gists)` plus `mirrors.json`. Quarantine is not included. Snapshot files are readable by their owner only (mode `0600`). Before the checksum is written, GitBack runs `zstd -t` on the archive, and a snapshot that fails that test is deleted and reported as a failure. The `.sha256` file is in standard `sha256sum` format. When `retention` is greater than 0, older *complete* snapshots beyond that number are deleted after a new complete one succeeds. Partial snapshots do not count toward the number and never delete anything; one is removed only after a newer complete snapshot exists. A string of failing runs therefore cannot push your last good snapshots out.
 
 ## Restoring without GitBack
 
