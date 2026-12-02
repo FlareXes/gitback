@@ -1,0 +1,14 @@
+# Keeps the things a release is built from up to date, so a fix for a
+# vulnerable dependency or workflow action arrives as a reviewable pull request.
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

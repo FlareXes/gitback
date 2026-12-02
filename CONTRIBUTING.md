@@ -15,10 +15,11 @@ what your machine lacks.
 make build        # builds /tmp/gitback/gitback
 make test         # go test -race ./...
 make test-cover   # coverage summary
+make check        # what CI runs: gofmt, go vet, tests, govulncheck
 ```
 
-Before you open a pull request, `go vet ./...` and `make test` should both be
-clean. They include `internal/architecture`, which enforces the package
+Before you open a pull request, `make check` should be clean (`make vuln`
+needs network access). They include `internal/architecture`, which enforces the package
 rules.
 
 To try your build without touching your real backups, give it its own home:
