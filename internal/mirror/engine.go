@@ -31,6 +31,10 @@ type Engine struct {
 	// means use sync.git_timeout_minutes; tests set it to milliseconds.
 	timeout time.Duration
 
+	// retryWait is the backoff unit between git attempts (attempt n waits
+	// n times this). Tests shorten it.
+	retryWait time.Duration
+
 	// now is the clock, replaced in tests.
 	now func() time.Time
 
@@ -55,6 +59,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 
 		remoteURL: domain.Repo.CloneURL,
 		protocols: "https",
+		retryWait: 5 * time.Second,
 		now:       time.Now,
 		progress:  progress,
 	}

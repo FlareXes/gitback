@@ -84,7 +84,10 @@ workers = 3
 
 # How many times to retry a failed git operation (clone/update) before
 # giving up on that repository for this run. Must be >= 1. Retries use
-# linear backoff (5s, 10s, 15s, ...). A repository that fails all
+# linear backoff (5s, 10s, 15s, ...). Failures that cannot heal by waiting
+# (rejected token, repository not found, access denied, bad certificate)
+# are not retried, and neither is a command that hit git_timeout_minutes.
+# A repository that fails all
 # retries is marked failed for this run and will be retried again on
 # the next scheduled sync — it does not block other repositories.
 retry_attempts = 3

@@ -63,14 +63,24 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 		if timedOut {
 			// A command that hung for the whole limit would hang again;
 			// retrying would only multiply the wait.
-			return output, fmt.Errorf("%w after %s", ErrGitTimeout, e.gitTimeout())
+			return output, &gitError{
+				cause: domain.CauseTimeout,
+				msg:   fmt.Sprintf("%s after %s", ErrGitTimeout, e.gitTimeout()),
+				err:   ErrGitTimeout,
+			}
 		}
 
 		if err == nil {
 			return output, nil
 		}
 
-		lastErr = err
+		cause, retry := classifyGit(string(output))
+
+		lastErr = &gitError{
+			cause: cause,
+			msg:   truncateMessage(gitErrorMessage(output, err)),
+			err:   err,
+		}
 		lastOutput = output
 
 		// If the context is already canceled (e.g. Ctrl+C/SIGTERM via
@@ -87,7 +97,9 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 			return lastOutput, derr
 		}
 
-		if attempt == retryAttempts {
+		// Bad credentials, a missing repository or a certificate problem
+		// will answer the same way next time; do not wait to find out.
+		if !retry || attempt == retryAttempts {
 			break
 		}
 
@@ -97,6 +109,7 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 			logging.WithDetails(map[string]any{
 				"attempt":      attempt,
 				"max_attempts": retryAttempts,
+				"error":        lastErr.Error(),
 			}),
 		)
 
@@ -107,7 +120,7 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 		// ctx.Done() alongside a timer means a signal arriving mid-wait
 		// interrupts the backoff immediately instead of forcing the
 		// shutdown to wait out up to 10s of a pointless sleep.
-		wait := time.Duration(attempt*5) * time.Second
+		wait := time.Duration(attempt) * e.retryWait
 		timer := time.NewTimer(wait)
 
 		select {

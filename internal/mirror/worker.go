@@ -41,6 +41,9 @@ func buildOutcome(key string, err error) domain.Outcome {
 		cause = domain.CauseDiskFull
 	case domain.IsCancelled(err):
 		cause = domain.CauseCancelled
+	default:
+		// Set only when git's own message made the category certain.
+		cause = causeOf(err)
 	}
 
 	return domain.Outcome{

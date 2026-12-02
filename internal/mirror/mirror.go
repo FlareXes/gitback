@@ -122,7 +122,8 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 		e.logger.Emit(
 			logging.Events.Mirror.CloneFailed,
 			logging.WithRepo(repo),
-			logging.WithError(fmt.Errorf("%s", gitErrorMessage(output, err))),
+			logging.WithError(err),
+			logging.WithCause(causeOf(err)),
 		)
 		return err
 	}
@@ -179,7 +180,7 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 	defer os.Remove(askPass)
 
-	output, err := e.runGit(
+	_, err = e.runGit(
 		ctx,
 		repo,
 		e.gitEnv(askPass),
@@ -200,7 +201,8 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 		e.logger.Emit(
 			logging.Events.Mirror.UpdateFailed,
 			logging.WithRepo(repo),
-			logging.WithError(fmt.Errorf("%s", gitErrorMessage(output, err))),
+			logging.WithError(err),
+			logging.WithCause(causeOf(err)),
 		)
 
 		return err
