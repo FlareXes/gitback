@@ -15,7 +15,7 @@ go install github.com/flarexes/gitback/cmd/gitback@latest
 Or download a [prebuilt binary](https://github.com/FlareXes/gitback/releases).
 
 **Required:**
-- Linux (other operating systems are not supported yet)
+- Linux. Other operating systems are not supported; building the program for one stops with an error that says so.
 - `git`
 - `tar`
 - `zstd`

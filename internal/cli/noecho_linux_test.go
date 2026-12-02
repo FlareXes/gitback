@@ -44,7 +44,7 @@ func echoOn(t *testing.T, f *os.File) bool {
 	t.Helper()
 
 	var tm syscall.Termios
-	if !termios(int(f.Fd()), ioctlGetTermios, &tm) {
+	if !termios(int(f.Fd()), syscall.TCGETS, &tm) {
 		t.Fatal("not a terminal")
 	}
 	return tm.Lflag&syscall.ECHO != 0
