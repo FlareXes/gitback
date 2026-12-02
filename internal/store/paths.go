@@ -52,7 +52,7 @@ func New() (Paths, error) {
 	if err != nil {
 		return Paths{}, err
 	}
-	return newFromEnv(home, os.Getenv, os.TempDir()), nil
+	return newFromEnv(home, os.Getenv), nil
 }
 
 // Resolve picks the Paths: the home flag, then GITBACK_HOME, then the
@@ -103,7 +103,7 @@ func NewWithHome(dir string, def Paths) (Paths, error) {
 		LogDir:   filepath.Join(abs, "logs"),
 
 		TokenFile: filepath.Join(stateDir, "github.token"),
-		LockFile:  filepath.Join(abs, "gitback.lock"),
+		LockFile:  filepath.Join(stateDir, "gitback.lock"),
 		TempDir:   filepath.Join(stateDir, "tmp"),
 
 		MirrorsStateFile: filepath.Join(stateDir, "mirrors.json"),
@@ -128,7 +128,7 @@ func within(path, dir string) bool {
 // the real $HOME, ignoring the XDG_* variables so the result never depends
 // on the machine running the test. Intended for tests: pass t.TempDir().
 func NewWithRoot(root string) Paths {
-	return newFromEnv(root, func(string) string { return "" }, root)
+	return newFromEnv(root, func(string) string { return "" })
 }
 
 // xdgDir returns the GitBack directory under one XDG base directory.
@@ -151,8 +151,11 @@ func xdgDir(getenv func(string) string, variable, home, fallback string) string 
 //	data    ~/.local/share/gitback     (XDG_DATA_HOME)
 //	logs    ~/.local/state/gitback     (XDG_STATE_HOME)
 //
-// state/ lives inside the data directory, and the lock file sits in tmp.
-func newFromEnv(home string, getenv func(string) string, tmp string) Paths {
+// state/ lives inside the data directory, and so does the lock file. It used
+// to sit in the shared temporary directory, where another local user could
+// pre-create it, point it elsewhere, or hold it to stop backups; state/ is
+// private to the owner (mode 0700).
+func newFromEnv(home string, getenv func(string) string) Paths {
 	configDir := xdgDir(getenv, "XDG_CONFIG_HOME", home, ".config")
 	dataDir := xdgDir(getenv, "XDG_DATA_HOME", home, filepath.Join(".local", "share"))
 	stateDir := filepath.Join(dataDir, "state")
@@ -167,7 +170,7 @@ func newFromEnv(home string, getenv func(string) string, tmp string) Paths {
 		LogDir:   logDir,
 
 		TokenFile: filepath.Join(stateDir, "github.token"),
-		LockFile:  filepath.Join(tmp, "gitback.lock"),
+		LockFile:  filepath.Join(stateDir, "gitback.lock"),
 		TempDir:   filepath.Join(stateDir, "tmp"),
 
 		MirrorsStateFile: filepath.Join(stateDir, "mirrors.json"),

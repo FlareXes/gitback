@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"syscall"
@@ -25,7 +26,14 @@ func (l *Locker) Acquire() (func(), error) {
 
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = file.Close()
-		return nil, fmt.Errorf("another gitback process already running")
+
+		// EWOULDBLOCK is the one answer that means "someone else holds it";
+		// anything else is a real fault and says so.
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("another gitback process is already running (lock %s)", l.path)
+		}
+
+		return nil, fmt.Errorf("lock %s: %w", l.path, err)
 	}
 
 	return func() {

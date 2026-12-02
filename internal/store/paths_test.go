@@ -206,6 +206,60 @@ func TestNew_noXDGVariables_keepsTheHistoricPaths(t *testing.T) {
 	}
 }
 
+// The lock is inside the owner-only state directory, never in a shared one
+// such as /tmp, in the default layout and under --home.
+func TestLockFile_livesInTheStateDirectory(t *testing.T) {
+	def := defaultPaths(t)
+
+	custom, err := store.NewWithHome(filepath.Join(t.TempDir(), "h"), def)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, p := range map[string]store.Paths{"default": def, "home": custom} {
+		if want := filepath.Join(p.StateDir, "gitback.lock"); p.LockFile != want {
+			t.Errorf("%s: LockFile = %q, want %q", name, p.LockFile, want)
+		}
+	}
+}
+
+func TestLocker_secondHolderIsRefusedUntilRelease(t *testing.T) {
+	p := store.NewWithRoot(t.TempDir())
+	if err := p.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+
+	unlock, err := store.NewLocker(p.LockFile).Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = store.NewLocker(p.LockFile).Acquire()
+	if err == nil || !strings.Contains(err.Error(), "already running") || !strings.Contains(err.Error(), p.LockFile) {
+		t.Fatalf("want an 'already running' error naming the lock, got %v", err)
+	}
+
+	unlock()
+
+	again, err := store.NewLocker(p.LockFile).Acquire()
+	if err != nil {
+		t.Fatalf("lock should be free after release: %v", err)
+	}
+	again()
+}
+
+func TestLocker_realFaultIsNotReportedAsBusy(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "no-such-dir", "gitback.lock")
+
+	_, err := store.NewLocker(missing).Acquire()
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if strings.Contains(err.Error(), "already running") {
+		t.Fatalf("a missing directory is not a busy lock: %v", err)
+	}
+}
+
 func TestNew_honoursAbsoluteXDGVariables(t *testing.T) {
 	home := t.TempDir()
 	xdg := t.TempDir()

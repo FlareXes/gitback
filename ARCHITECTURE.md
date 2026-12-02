@@ -163,7 +163,7 @@ Short records of choices that are easy to ask about later.
 | D4  | Restructure first, behaviour and safety fixes after, in separate commits. | A reviewer can check a restructure for "nothing changed" and a fix for "this changed". |
 | D5  | The log's `repo` field and `mirrors.json` names are `Key()`: `owner/name`, `gist/<id>`. Log `schema_version` went 1 → 2. | The old last-segment name made two owners' same-named repositories indistinguishable. |
 | D6  | Keep `viper` for config, confined to `config`. | Replacing it is a separate decision; confinement keeps that option cheap. |
-| D7  | The lock file stays in `$TMPDIR` (or at the top of `--home`). | Moving it is a behaviour change, so it is not part of the restructure. |
+| D7  | The lock file lives in `state/` (changed in phase 2; it began in `$TMPDIR`). | `$TMPDIR` is shared: another local user could pre-create, redirect or hold the lock. `state/` is owner-only. |
 | D8  | `state/` sits inside the data directory. | Matches where it has always been; one directory to back up. |
 | D9  | The example config lives in `config`, embedded and tested. | It is documentation of `config`'s settings; a test keeps it in step with the defaults. |
 | D10 | Engines take `*config.Config` rather than per-engine option structs. | Option structs would copy config fields into a second set of structs: the duplication this layout removes. The layering test already keeps `config` below `app`. |

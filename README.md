@@ -206,12 +206,11 @@ GitBack follows the [XDG Base Directory](https://specifications.freedesktop.org/
     ├── mirrors.json                # per-repo result of the last sync, keyed `owner/name` or `gist/<id>`
     ├── repositories.txt            # inventory from the last discovery
     ├── gists.txt                   # inventory from the last discovery
+    ├── gitback.lock                # run lock
     └── tmp/
 
 ~/.local/state/gitback/             # $XDG_STATE_HOME/gitback
 └── gitback-YYYY-MM-DD-weekday.log  # one JSON-lines file per day
-
-$TMPDIR/gitback.lock                # run lock (usually /tmp/gitback.lock)
 ```
 
 `mirrors/` and `snapshots/` follow your `[storage]` and `[snapshot]` settings. `quarantine/` is always inside `mirror_root`. An `XDG_*` variable that is empty or not an absolute path is ignored, as the specification says.
