@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -12,6 +13,10 @@ import (
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/store"
 )
+
+// verifyToken asks GitHub who a token belongs to. A variable so tests do not
+// need the network.
+var verifyToken = ghauth.Login
 
 // InitOptions says how to set up a new installation.
 type InitOptions struct {
@@ -85,7 +90,7 @@ func Init(ctx context.Context, opts InitOptions, progress domain.Progress) (*Ini
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	login, err := ghauth.Login(ctx, token)
+	login, err := verifyToken(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -97,8 +102,15 @@ func Init(ctx context.Context, opts InitOptions, progress domain.Progress) (*Ini
 	result := &InitResult{Login: login, ConfigFile: paths.ConfigFile}
 
 	if opts.SaveToken {
-		if err := os.WriteFile(paths.TokenFile, []byte(token+"\n"), 0600); err != nil {
-			return nil, err
+		// Atomic and owner-only whatever was there before: os.WriteFile keeps
+		// the mode of an existing file, so re-running init over a token file
+		// someone had loosened would leave the new token readable too.
+		err := store.AtomicWriteFile(paths.TokenFile, 0600, func(w io.Writer) error {
+			_, err := io.WriteString(w, token+"\n")
+			return err
+		})
+		if err != nil {
+			return nil, fmt.Errorf("save token: %w", err)
 		}
 		result.TokenFile = paths.TokenFile
 	}

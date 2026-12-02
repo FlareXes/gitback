@@ -43,11 +43,13 @@ Best for: local machines, interactive setup
 gitback init
 ```
 
-GitBack will prompt for your token and save it to `github.token` in its state directory (by default `~/.local/share/gitback/state/`, mode 0600). See [Where your data lives](#where-your-data-lives).
+GitBack will prompt for your token (what you type is not shown) and save it to `github.token` in its state directory (by default `~/.local/share/gitback/state/`, mode 0600). See [Where your data lives](#where-your-data-lives).
 
 **Token requirements:**
-- **Classic PAT:** `repo` scope
-- **Fine-Grained PAT:** All repositories, `Contents: Read-only`, `Metadata: Read-only`
+- **Fine-Grained PAT (recommended):** All repositories, `Contents: Read-only`, `Metadata: Read-only`
+- **Classic PAT:** `repo` scope. This is broader than GitBack needs, because it also allows writing to every repository you can access.
+
+GitBack only ever reads, so give it read access only. The token is checked against GitHub before anything is saved, and the saved file is replaced atomically with mode 0600 even if an older file had looser permissions.
 
 **How the token reaches git.** GitBack hands the token to `git` through `GIT_ASKPASS` and runs every `git` command with your own git configuration switched off (`GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` point at `/dev/null`) and with `GIT_CONFIG_*`, `GIT_DIR`, `GIT_SSH*` and similar variables removed. A global credential helper therefore never sees the token (and cannot save it to disk), and a global `url.<base>.insteadOf` rule cannot redirect a clone. Git is limited to the `https` transport. Proxy and certificate variables (`HTTPS_PROXY`, `GIT_SSL_CAINFO`) are kept.
 

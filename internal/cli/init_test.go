@@ -65,3 +65,23 @@ func TestResolveInitToken_interactive_emptyInput_returnsError(t *testing.T) {
 		t.Fatal("expected an error for empty token input, got nil")
 	}
 }
+
+// A token piped in without a final newline (`printf %s "$T" | gitback init`)
+// is accepted.
+func TestResolveInitToken_interactive_acceptsLastLineWithoutNewline(t *testing.T) {
+
+	token, err := resolveInitToken(false, bufio.NewReader(strings.NewReader("ghp_no_newline")))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if token != "ghp_no_newline" {
+		t.Errorf("token = %q", token)
+	}
+}
+
+func TestResolveInitToken_interactive_closedInputIsAnError(t *testing.T) {
+
+	if _, err := resolveInitToken(false, bufio.NewReader(strings.NewReader(""))); err == nil {
+		t.Fatal("expected an error when input ends before a token")
+	}
+}
