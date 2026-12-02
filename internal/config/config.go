@@ -38,8 +38,10 @@ type SyncConfig struct {
 	RetryAttempts int `mapstructure:"retry_attempts"`
 
 	// GitTimeoutMinutes caps how long one git command (a clone, an update or
-	// an integrity check) may run. A hung connection would otherwise hold the
-	// run lock forever.
+	// an integrity check) may run. Zero, the default, means no limit: a
+	// repository as large as the Linux kernel can legitimately take hours.
+	// A connection that stops moving data is stopped separately, whatever
+	// this is set to.
 	GitTimeoutMinutes int `mapstructure:"git_timeout_minutes"`
 
 	// Prune makes a mirror follow upstream deletions: a branch or tag deleted
@@ -85,7 +87,7 @@ func Default(paths store.Paths) Config {
 			Workers:       3,
 			RetryAttempts: 3,
 
-			GitTimeoutMinutes: 120,
+			GitTimeoutMinutes: 0,
 		},
 		Health: HealthConfig{
 			MinimumFreeDiskPercent: 20,

@@ -37,8 +37,10 @@ leave the details out of it.
   `https://github.com/<owner>/<name>.git` or `https://gist.github.com/<id>.git`,
   and owner and name are restricted to characters that cannot climb out of the
   mirror directory. Options end before the URL (`--`).
-- Every git command and every GitHub request has a time limit, so a hung
-  connection cannot hold the run lock forever.
+- A git connection that stops moving data is stopped after two minutes, and
+  each GitHub request has a one-minute limit, so a hung connection cannot hold
+  the run lock forever. There is no overall limit on a git command unless you
+  set `git_timeout_minutes`.
 - Integrity checks (`git fsck`) run with the same isolation. A check that
   could not run is reported as "unverifiable" and never causes a mirror to be
   moved aside.

@@ -23,12 +23,21 @@ var ErrGitTimeout = errors.New("git timed out")
 // helper that outlives git would keep CombinedOutput blocked forever.
 const gitWaitDelay = 10 * time.Second
 
-// gitTimeout is the longest one git command may run.
+// gitTimeout is the longest one git command may run; zero means no limit.
 func (e *Engine) gitTimeout() time.Duration {
 	if e.timeout > 0 {
 		return e.timeout
 	}
 	return time.Duration(e.cfg.Sync.GitTimeoutMinutes) * time.Minute
+}
+
+// withGitTimeout derives the context for one git command: it ends after
+// gitTimeout, or only when the run is cancelled if there is no limit.
+func (e *Engine) withGitTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if limit := e.gitTimeout(); limit > 0 {
+		return context.WithTimeout(ctx, limit)
+	}
+	return context.WithCancel(ctx)
 }
 
 // Execute a git command with retry support.
@@ -41,9 +50,9 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 
 	for attempt := 1; attempt <= retryAttempts; attempt++ {
 
-		// Each attempt gets its own deadline, so a hang in one attempt cannot
-		// use up the time of the next.
-		attemptCtx, cancel := context.WithTimeout(ctx, e.gitTimeout())
+		// Each attempt gets its own deadline (when a limit is set), so a hang
+		// in one attempt cannot use up the time of the next.
+		attemptCtx, cancel := e.withGitTimeout(ctx)
 
 		cmd := exec.CommandContext(
 			attemptCtx,

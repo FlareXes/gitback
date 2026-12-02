@@ -86,3 +86,44 @@ func TestIsolatedGitEnv_stopsStalledConnections(t *testing.T) {
 		t.Errorf("GIT_HTTP_LOW_SPEED_TIME = %q (x%d)", v, n)
 	}
 }
+
+// With no limit (the default) a slow command is left alone: nothing in the
+// context carries a deadline, and the command runs to the end.
+func TestRunGit_noLimitByDefault(t *testing.T) {
+
+	putFakeGit(t, "sleep 0.3\necho done")
+
+	e := newSyncEngine(t, "")
+	e.cfg.Sync.GitTimeoutMinutes = 0
+
+	if e.gitTimeout() != 0 {
+		t.Fatalf("gitTimeout = %s, want 0 (no limit)", e.gitTimeout())
+	}
+
+	ctx, cancel := e.withGitTimeout(context.Background())
+	defer cancel()
+
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		t.Fatal("with no limit the context must have no deadline")
+	}
+
+	out, err := e.runGit(context.Background(), testRepo, nil, "version")
+	if err != nil {
+		t.Fatalf("a slow but healthy command must succeed: %v", err)
+	}
+	if string(out) != "done\n" {
+		t.Fatalf("output = %q", out)
+	}
+}
+
+func TestWithGitTimeout_limitSetGivesADeadline(t *testing.T) {
+	e := newSyncEngine(t, "")
+	e.cfg.Sync.GitTimeoutMinutes = 5
+
+	ctx, cancel := e.withGitTimeout(context.Background())
+	defer cancel()
+
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		t.Fatal("a configured limit must set a deadline")
+	}
+}

@@ -80,7 +80,7 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 	target := e.mirrorPath(repo)
 	e.logger.Emit(logging.Events.Mirror.FsckStarted, logging.WithRepo(repo))
 
-	ctx, cancel := context.WithTimeout(ctx, e.gitTimeout())
+	ctx, cancel := e.withGitTimeout(ctx)
 	defer cancel()
 
 	fsck := exec.CommandContext(

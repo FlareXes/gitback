@@ -42,10 +42,10 @@ func (c *Config) Validate() error {
 		)
 	}
 
-	if c.Sync.GitTimeoutMinutes < 1 {
+	if c.Sync.GitTimeoutMinutes < 0 {
 		issues = append(
 			issues,
-			"sync.git_timeout_minutes must be >= 1",
+			"sync.git_timeout_minutes must be >= 0 (0 means no limit)",
 		)
 	}
 

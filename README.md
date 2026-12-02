@@ -110,7 +110,7 @@ retention = 0                                 # 0 = keep all, N = keep N newest
 [sync]
 workers = 3                                   # Parallel clone/update jobs
 retry_attempts = 3                            # Retries on transient failure
-git_timeout_minutes = 120                     # Kill a git command that runs longer than this
+git_timeout_minutes = 0                       # Kill a git command that runs longer than this; 0 = no limit
 prune = false                                 # true = mirrors also delete branches/tags deleted on GitHub
 
 [health]
@@ -320,7 +320,7 @@ Start with `gitback doctor`, then `gitback health`, then the logs. Every warning
 | `cause: lock_held`                                           | Another GitBack run is in progress. Wait for it to finish. A crashed run never leaves a stale lock.                                                                                                                                           |
 | `cause: cancelled`, or `health` reports *interrupted* mirrors | A run was stopped (Ctrl+C, SIGTERM). This is not a failure. Run `gitback sync` again.                                                                                                                                                         |
 | `cause: auth_failure`                                        | The token is invalid, expired or missing a scope. See [Authentication](#authentication).                                                                                                                                                      |
-| `cause: timeout`                                             | One git command ran longer than `git_timeout_minutes` and was stopped. A stalled connection is stopped sooner. Run `gitback sync` again; raise the setting only for very large repositories.                                                  |
+| `cause: timeout`                                             | A git command ran longer than `git_timeout_minutes` (only if you set one) or stopped moving data for two minutes, and was stopped. Run `gitback sync` again; a clone starts over. For very large repositories leave the limit at 0.                                                  |
 | `cause: network_error`                                       | git could not reach GitHub (DNS, connection, certificate). Transient errors are retried. Check the network, proxy and certificate settings.                                                                                                   |
 | `cause: not_found` or `permission_denied`                    | GitHub says the repository is gone or the token may not read it. Not retried. Run `gitback discover` and check the token's repository access.                                                                                                 |
 | `config.toml has settings GitBack does not recognise`        | A typo or a setting under the wrong `[table]`. The message names the setting; compare with the defaults in [Configuration](#configuration).                                                                                                   |
