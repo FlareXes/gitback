@@ -80,6 +80,25 @@ func CheckExpiration(resp *github.Response) (status ExpiryStatus, expiresAt time
 	}
 }
 
+// DescribeExpiry says when a token expires, or expired, in words for a person:
+// "expired on 2 Jan 2026", "expires on 9 Jan 2026 (in 3 day(s))" or
+// "expires on 9 Jan 2026 (within a day)". A token that has already expired is
+// never described with a negative number of days.
+func DescribeExpiry(expiresAt, now time.Time) string {
+	date := domain.HumanDate(expiresAt)
+
+	if !now.Before(expiresAt) {
+		return "expired on " + date
+	}
+
+	days := int(expiresAt.Sub(now).Hours() / 24)
+	if days < 1 {
+		return fmt.Sprintf("expires on %s (within a day)", date)
+	}
+
+	return fmt.Sprintf("expires on %s (in %d day(s))", date, days)
+}
+
 // IsUnauthorized reports whether err represents GitHub rejecting the
 // request's credentials specifically (HTTP 401) — as opposed to a
 // network failure, rate limiting, or any other error shape.

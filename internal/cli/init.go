@@ -166,7 +166,7 @@ func readSecretLine(in *bufio.Reader) (string, error) {
 	case r := <-done:
 		line := strings.TrimSpace(r.line)
 
-		if r.err != nil && !(errors.Is(r.err, io.EOF) && line != "") {
+		if r.err != nil && (!errors.Is(r.err, io.EOF) || line == "") {
 			return "", r.err
 		}
 

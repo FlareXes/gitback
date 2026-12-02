@@ -160,11 +160,15 @@ func (c *Client) warnIfTokenExpiring(resp *github.Response) {
 		return
 	}
 
-	days := int(time.Until(expiresAt).Hours() / 24)
+	now := time.Now()
+	days := int(expiresAt.Sub(now).Hours() / 24)
+	if status == ghauth.Expired || days < 0 {
+		days = 0
+	}
 
 	c.progress.Linef(
-		"[WARN] GitHub token expires on %s (in %d day(s)). Run `gitback init --force` before then.",
-		domain.HumanDate(expiresAt), days,
+		"[WARN] GitHub token %s. Run `gitback init --force` with a new token.",
+		ghauth.DescribeExpiry(expiresAt, now),
 	)
 
 	c.logger.Emit(

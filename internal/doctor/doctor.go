@@ -380,16 +380,15 @@ func expiryCheck(status ghauth.ExpiryStatus, expiresAt time.Time) Check {
 		return Check{
 			Name:           name,
 			Success:        false,
-			Message:        fmt.Sprintf("token expired on %s", domain.HumanDate(expiresAt)),
+			Message:        "token " + ghauth.DescribeExpiry(expiresAt, time.Now()),
 			Recommendation: "Generate a new token and run `gitback init --force` (or `gitback init --use-env-token`).",
 		}
 
 	case ghauth.ExpiringSoon:
-		days := int(time.Until(expiresAt).Hours() / 24)
 		return Check{
 			Name:           name,
 			Success:        false,
-			Message:        fmt.Sprintf("token expires on %s (in %d day(s))", domain.HumanDate(expiresAt), days),
+			Message:        "token " + ghauth.DescribeExpiry(expiresAt, time.Now()),
 			Recommendation: "Generate a replacement token before this one expires, then run `gitback init --force`.",
 		}
 

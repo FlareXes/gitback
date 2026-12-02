@@ -123,7 +123,7 @@ func ParseCloneURL(kind Kind, raw string) (Repo, error) {
 
 	if u.Scheme != "https" || u.Host != wantHost || u.User != nil ||
 		u.RawQuery != "" || u.Fragment != "" {
-		return Repo{}, fmt.Errorf("clone url %q is not https://%s/...", raw, wantHost)
+		return Repo{}, fmt.Errorf("clone url %q is not an https://%s URL", raw, wantHost)
 	}
 
 	path := strings.TrimPrefix(u.Path, "/")

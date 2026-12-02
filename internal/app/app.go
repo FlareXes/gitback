@@ -70,8 +70,21 @@ func Open(home string, progress domain.Progress) (*App, error) {
 
 // Close releases the log file. It is safe to call on a nil App.
 func (a *App) Close() {
-	if a != nil {
-		a.Logger.Close()
+	if a == nil {
+		return
+	}
+
+	// The log is the record of the run. If lines could not be written, say so
+	// where the person is looking, because the log cannot.
+	if count, err := a.Logger.WriteFailures(); count > 0 {
+		a.progress.Linef(
+			"[WARN] %d log line(s) could not be written to %s: %v. The run is not affected, but its record is incomplete.",
+			count, a.Paths.LogDir, err,
+		)
+	}
+
+	if err := a.Logger.Close(); err != nil {
+		a.progress.Linef("[WARN] close log file: %v", err)
 	}
 }
 
