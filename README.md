@@ -320,9 +320,17 @@ Start with `gitback doctor`, then `gitback health`, then the logs. Every warning
 | `cause: lock_held`                                           | Another GitBack run is in progress. Wait for it to finish. A crashed run never leaves a stale lock.                                                                                                                                           |
 | `cause: cancelled`, or `health` reports *interrupted* mirrors | A run was stopped (Ctrl+C, SIGTERM). This is not a failure. Run `gitback sync` again.                                                                                                                                                         |
 | `cause: auth_failure`                                        | The token is invalid, expired or missing a scope. See [Authentication](#authentication).                                                                                                                                                      |
+| `cause: timeout`                                             | One git command ran longer than `git_timeout_minutes` and was stopped. A stalled connection is stopped sooner. Run `gitback sync` again; raise the setting only for very large repositories.                                                  |
+| `cause: network_error`                                       | git could not reach GitHub (DNS, connection, certificate). Transient errors are retried. Check the network, proxy and certificate settings.                                                                                                   |
+| `cause: not_found` or `permission_denied`                    | GitHub says the repository is gone or the token may not read it. Not retried. Run `gitback discover` and check the token's repository access.                                                                                                 |
+| `config.toml has settings GitBack does not recognise`        | A typo or a setting under the wrong `[table]`. The message names the setting; compare with the defaults in [Configuration](#configuration).                                                                                                   |
 | Snapshot refused: mirror verification failed                 | Some mirrors failed their last sync. Run `gitback sync`, or use `gitback snapshot --force` (makes a `.partial` snapshot).                                                                                                                      |
 | Mirrors in `quarantine/`                                     | GitBack found a corrupt mirror, moved it aside and re-cloned it. The quarantined copy is deleted only after the replacement is verified. GitBack never deletes quarantine otherwise.                                                          |
 | `health` lists *orphaned* mirrors                            | These mirrors exist on disk but the latest discovery no longer lists them. They may be deleted, renamed, or no longer visible to your token. They are kept as backups but no longer updated. Review them yourself. GitBack won't remove them. |
+
+## Security
+
+How GitBack handles your token and your data, what it does not protect against, and how to report a problem is in [SECURITY.md](SECURITY.md).
 
 ## Principles
 
