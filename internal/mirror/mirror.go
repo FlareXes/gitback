@@ -95,10 +95,7 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 		repo,
 		e.gitEnv(askPass),
 
-		"clone",
-		"--mirror",
-		e.remoteURL(repo),
-		staging,
+		cloneArgs(e.remoteURL(repo), staging)...,
 	)
 
 	if err != nil {
@@ -154,6 +151,14 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 	)
 
 	return nil
+}
+
+// cloneArgs is the git command that makes a new mirror of url at staging.
+// The "--" means nothing after it can be read as an option, whatever the URL
+// or path looks like. The URL has already been checked by ParseCloneURL, so
+// this is a second lock on the same door.
+func cloneArgs(url, staging string) []string {
+	return []string{"clone", "--mirror", "--", url, staging}
 }
 
 // updateArgs is the git command that brings the mirror at target up to date.

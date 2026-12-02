@@ -152,3 +152,17 @@ func TestUpdateArgs_pruneOnlyWhenAsked(t *testing.T) {
 		t.Error("--prune missing although prune is on")
 	}
 }
+
+func TestCloneArgs_endOptionsBeforeTheURL(t *testing.T) {
+	got := cloneArgs("--upload-pack=evil", "/m/a.git.tmp")
+
+	want := []string{"clone", "--mirror", "--", "--upload-pack=evil", "/m/a.git.tmp"}
+	if len(got) != len(want) {
+		t.Fatalf("args = %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("args = %v, want %v", got, want)
+		}
+	}
+}
