@@ -2,6 +2,8 @@ package mirror
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"time"
 
@@ -9,6 +11,25 @@ import (
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
 )
+
+// ErrGitTimeout means a git command ran longer than sync.git_timeout_minutes
+// and was killed. It deliberately does not wrap context.DeadlineExceeded:
+// that would make a hung repository look like a cancelled run ("interrupted")
+// instead of the failure it is.
+var ErrGitTimeout = errors.New("git timed out")
+
+// gitWaitDelay bounds how long we wait, after killing git, for its helper
+// processes (git-remote-https) to release the output pipe. Without it a
+// helper that outlives git would keep CombinedOutput blocked forever.
+const gitWaitDelay = 10 * time.Second
+
+// gitTimeout is the longest one git command may run.
+func (e *Engine) gitTimeout() time.Duration {
+	if e.timeout > 0 {
+		return e.timeout
+	}
+	return time.Duration(e.cfg.Sync.GitTimeoutMinutes) * time.Minute
+}
 
 // Execute a git command with retry support.
 func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, args ...string) ([]byte, error) {
@@ -20,14 +41,31 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 
 	for attempt := 1; attempt <= retryAttempts; attempt++ {
 
+		// Each attempt gets its own deadline, so a hang in one attempt cannot
+		// use up the time of the next.
+		attemptCtx, cancel := context.WithTimeout(ctx, e.gitTimeout())
+
 		cmd := exec.CommandContext(
-			ctx,
+			attemptCtx,
 			"git",
 			append(append([]string{}, gitSafetyArgs...), args...)...,
 		)
 		cmd.Env = env
+		cmd.WaitDelay = gitWaitDelay
 
 		output, err := cmd.CombinedOutput()
+
+		// Only this attempt's deadline fired (the run itself is still going):
+		// report a timeout, not a cancellation.
+		timedOut := attemptCtx.Err() != nil && ctx.Err() == nil
+		cancel()
+
+		if timedOut {
+			// A command that hung for the whole limit would hang again;
+			// retrying would only multiply the wait.
+			return output, fmt.Errorf("%w after %s", ErrGitTimeout, e.gitTimeout())
+		}
+
 		if err == nil {
 			return output, nil
 		}

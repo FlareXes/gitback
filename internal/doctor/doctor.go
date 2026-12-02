@@ -341,7 +341,10 @@ func checkGitHubToken(token string) []Check {
 		}}
 	}
 
-	_, resp, authErr := client.Users.Get(context.Background(), "")
+	// A stalled connection must show up as a failed check, not a hung doctor.
+	authCtx, cancelAuth := context.WithTimeout(context.Background(), 30*time.Second)
+	_, resp, authErr := client.Users.Get(authCtx, "")
+	cancelAuth()
 
 	authCheck := Check{
 		Name:           "github authentication",

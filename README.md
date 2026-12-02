@@ -108,6 +108,7 @@ retention = 0                                 # 0 = keep all, N = keep N newest
 [sync]
 workers = 3                                   # Parallel clone/update jobs
 retry_attempts = 3                            # Retries on transient failure
+git_timeout_minutes = 120                     # Kill a git command that runs longer than this
 prune = false                                 # true = mirrors also delete branches/tags deleted on GitHub
 
 [health]

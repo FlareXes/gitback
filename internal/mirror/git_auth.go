@@ -103,6 +103,11 @@ func (e *Engine) isolatedGitEnv() []string {
 		"GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_CONFIG_NOSYSTEM=1", // for git older than 2.32, which ignores GIT_CONFIG_SYSTEM
 		"GIT_ALLOW_PROTOCOL="+e.protocols,
+
+		// Stop a connection that has gone quiet long before the overall
+		// timeout: below 1 KB/s for 2 minutes counts as stalled.
+		"GIT_HTTP_LOW_SPEED_LIMIT=1000",
+		"GIT_HTTP_LOW_SPEED_TIME=120",
 	)
 }
 

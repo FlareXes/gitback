@@ -89,6 +89,16 @@ workers = 3
 # the next scheduled sync — it does not block other repositories.
 retry_attempts = 3
 
+# The longest one git command (a clone, an update or an integrity check) may
+# run, in minutes. When it is exceeded the command is killed and counted as a
+# failure of that repository for this run. A connection that stops moving data
+# is stopped much sooner than this (after 2 minutes below 1 KB/s). Raise it
+# only if you mirror repositories so large that one clone legitimately takes
+# longer. Must be >= 1.
+#
+# Default: 120.
+git_timeout_minutes = 120
+
 # Whether a mirror follows upstream deletions. When true, a branch or tag
 # deleted on GitHub is also deleted from the mirror, so the mirror is an exact
 # copy of GitHub as it is now. When false, deleted branches and tags are kept,

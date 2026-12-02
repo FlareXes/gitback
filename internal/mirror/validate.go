@@ -80,12 +80,16 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 	target := e.mirrorPath(repo)
 	e.logger.Emit(logging.Events.Mirror.FsckStarted, logging.WithRepo(repo))
 
+	ctx, cancel := context.WithTimeout(ctx, e.gitTimeout())
+	defer cancel()
+
 	fsck := exec.CommandContext(
 		ctx,
 		"git",
 		append(append([]string{}, gitSafetyArgs...), "-C", target, "fsck", "--no-dangling")...,
 	)
 	fsck.Env = e.isolatedGitEnv()
+	fsck.WaitDelay = gitWaitDelay
 
 	output, err := fsck.CombinedOutput()
 	if err != nil {

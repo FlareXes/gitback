@@ -27,6 +27,10 @@ type Engine struct {
 	// widen it.
 	protocols string
 
+	// timeout overrides the per-command git limit from the config. Zero
+	// means use sync.git_timeout_minutes; tests set it to milliseconds.
+	timeout time.Duration
+
 	// now is the clock, replaced in tests.
 	now func() time.Time
 

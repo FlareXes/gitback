@@ -42,6 +42,13 @@ func (c *Config) Validate() error {
 		)
 	}
 
+	if c.Sync.GitTimeoutMinutes < 1 {
+		issues = append(
+			issues,
+			"sync.git_timeout_minutes must be >= 1",
+		)
+	}
+
 	if c.Health.MinimumFreeDiskPercent > 100 {
 
 		issues = append(

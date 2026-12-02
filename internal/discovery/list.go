@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -17,8 +18,16 @@ import (
 // repositories and listing gists.
 type fetchPage func(ctx context.Context, next int) (urls []string, resp *github.Response, err error)
 
+// errPageTimeout means GitHub did not answer a page request in time. It does
+// not wrap context.DeadlineExceeded, so it is reported as the failure it is
+// rather than mistaken for the person interrupting the run.
+var errPageTimeout = errors.New("github did not answer in time")
+
 // fetcher returns the fetchPage for a kind.
 func (c *Client) fetcher(kind domain.Kind) fetchPage {
+	if c.pages != nil {
+		return c.pages(kind)
+	}
 	if kind == domain.KindGist {
 		return c.fetchGistPage
 	}
@@ -82,7 +91,14 @@ func (c *Client) discoverKind(ctx context.Context, kind domain.Kind) (DiscoverRe
 
 		c.progress.Linef("Fetching %-14s(page %d)", resource, page)
 
-		urls, resp, err := fetch(ctx, next)
+		pageCtx, cancel := context.WithTimeout(ctx, c.pageTimeout)
+		urls, resp, err := fetch(pageCtx, next)
+		timedOut := err != nil && pageCtx.Err() != nil && ctx.Err() == nil
+		cancel()
+
+		if timedOut {
+			return DiscoverResult{}, nil, fmt.Errorf("list %s page=%d: %w after %s", resource, page, errPageTimeout, c.pageTimeout)
+		}
 
 		if err != nil {
 

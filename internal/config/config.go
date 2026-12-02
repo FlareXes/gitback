@@ -37,6 +37,11 @@ type SyncConfig struct {
 	Workers       int `mapstructure:"workers"`
 	RetryAttempts int `mapstructure:"retry_attempts"`
 
+	// GitTimeoutMinutes caps how long one git command (a clone, an update or
+	// an integrity check) may run. A hung connection would otherwise hold the
+	// run lock forever.
+	GitTimeoutMinutes int `mapstructure:"git_timeout_minutes"`
+
 	// Prune makes a mirror follow upstream deletions: a branch or tag deleted
 	// on GitHub is deleted from the mirror too. Off by default, because a
 	// backup that silently loses what you deleted (or what an attacker
@@ -79,6 +84,8 @@ func Default(paths store.Paths) Config {
 		Sync: SyncConfig{
 			Workers:       3,
 			RetryAttempts: 3,
+
+			GitTimeoutMinutes: 120,
 		},
 		Health: HealthConfig{
 			MinimumFreeDiskPercent: 20,
@@ -107,6 +114,7 @@ retention = %d
 [sync]
 workers = %d
 retry_attempts = %d
+git_timeout_minutes = %d
 prune = %t
 
 [health]
@@ -122,6 +130,7 @@ min_keep = %d
 		cfg.Snapshot.Retention,
 		cfg.Sync.Workers,
 		cfg.Sync.RetryAttempts,
+		cfg.Sync.GitTimeoutMinutes,
 		cfg.Sync.Prune,
 		cfg.Health.MinimumFreeDiskPercent,
 		cfg.Logging.RetentionDays,

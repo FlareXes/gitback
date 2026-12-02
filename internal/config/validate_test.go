@@ -21,6 +21,11 @@ func TestValidate_storagePaths(t *testing.T) {
 			mutate: func(c *Config) {},
 		},
 		{
+			name:      "git timeout below one minute",
+			mutate:    func(c *Config) { c.Sync.GitTimeoutMinutes = 0 },
+			wantIssue: "sync.git_timeout_minutes must be >= 1",
+		},
+		{
 			name:      "relative mirror_root",
 			mutate:    func(c *Config) { c.Storage.MirrorRoot = "mirrors" },
 			wantIssue: "storage.mirror_root must be an absolute path",
