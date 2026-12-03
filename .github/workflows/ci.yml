@@ -51,9 +51,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # The newest released Go, not the version go.mod names. go.mod says
+      # which Go is the minimum (for example 1.26.0, the very first release of
+      # 1.26), and that release carries every standard-library fix made since.
+      # govulncheck scans the standard library of the Go it runs with, so it
+      # must run with the latest patch release, the one a release is built with.
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: stable
+          check-latest: true
 
       # Pin a version here once you have chosen one; Dependabot cannot bump
       # a tool installed this way.
