@@ -54,9 +54,11 @@ func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthRep
 	if err != nil {
 
 		if errors.Is(err, os.ErrNotExist) {
-			// Expected on a fresh install — nudge the user to sync.
+			// Expected on a fresh install, and also what a machine looks
+			// like where sync has never completed. updateStatus treats
+			// "no mirrors recorded" as a warning either way.
 			report.Warnings = append(report.Warnings, "mirror state unavailable")
-			report.Recommendations = append(report.Recommendations, "run gitback sync")
+			report.Recommendations = append(report.Recommendations, syncFirstAdvice)
 		} else {
 			// File exists but couldn't be read/parsed — likely
 			// corruption, distinct from "hasn't synced yet".
@@ -104,6 +106,24 @@ func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthRep
 			}
 		}
 	}
+
+	// A state file that records no mirrors is not a healthy backup, it is
+	// a backup that has not happened. Without this, zero failures out of
+	// zero mirrors reads as "healthy".
+	if hasNoMirrors(report) {
+		report.Warnings = append(report.Warnings, "mirror state records no mirrors: nothing has been backed up")
+		report.Recommendations = append(report.Recommendations, syncFirstAdvice)
+	}
+}
+
+// syncFirstAdvice is the next step when there is nothing backed up yet.
+const syncFirstAdvice = "run `gitback discover`, then `gitback sync`"
+
+// hasNoMirrors reports whether the last sync recorded no mirrors at all.
+// It is also true when the mirror state could not be loaded, since then
+// nothing is known to be backed up either.
+func hasNoMirrors(report *HealthReport) bool {
+	return report.Repositories.Total+report.Gists.Total == 0
 }
 
 // populateQuarantine counts mirrors that remain quarantined after
@@ -378,8 +398,9 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 		}
 	}
 
-	// Snapshot retention
-	if report.Snapshots.Count == 0 {
+	// A snapshot of nothing is not worth recommending: the advice about
+	// getting a first sync done already covers it.
+	if report.Snapshots.Count == 0 && !hasNoMirrors(report) {
 		report.Recommendations = append(
 			report.Recommendations,
 			"consider creating a snapshot",
@@ -407,6 +428,10 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 func updateStatus(cfg *config.Config, report *HealthReport) {
 
 	report.Status = "healthy"
+
+	if hasNoMirrors(report) {
+		report.Status = "warning"
+	}
 
 	if report.Repositories.Failed > 0 || report.Gists.Failed > 0 {
 		report.Status = "warning"

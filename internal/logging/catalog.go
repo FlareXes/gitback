@@ -245,7 +245,7 @@ var Events = EventCatalog{
 		Missing: EventDef{
 			Component:   ComponentInventory,
 			Code:        "missing",
-			Level:       Warn,
+			Level:       Error,
 			Message:     "Inventory file not found",
 			Remediation: "Run `gitback discover` to generate it.",
 		},

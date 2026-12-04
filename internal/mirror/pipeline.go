@@ -2,8 +2,10 @@ package mirror
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/flarexes/gitback/internal/domain"
@@ -71,14 +73,21 @@ func progressLabel(repo domain.Repo) string {
 	return "[REPO] " + repo.Key()
 }
 
+// ErrNoInventory means discovery has not produced an inventory file for a
+// kind yet, so there is nothing to say about what should be backed up.
+var ErrNoInventory = errors.New("inventory not found")
+
 // dispatchJobs feeds the inventory of one kind to the worker pool and
 // closes jobs when done.
 //
-// A missing inventory file means discovery hasn't run yet and is not an
-// error: sync should still succeed with zero repos, so a fresh install
-// doesn't fail before init/discover have been run. Any other read error
-// (permissions, corruption) is real and must propagate, or sync would
-// silently process zero repos and report success.
+// Discovery always writes the inventory file, even for an account with no
+// repositories, so a missing file always means `gitback discover` has not
+// run. That is an error, not an empty backup: if it were treated as "zero
+// repos, success", sync would exit 0, overwrite mirrors.json with nothing,
+// and the run would look healthy while backing up nothing. Returning the
+// error also stops Sync before it saves state, so the record of the last
+// real sync survives. An inventory that exists but lists no repos is a
+// different case: it is a legitimate result of discovery and only warns.
 func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<- domain.Repo) error {
 
 	defer close(jobs)
@@ -90,7 +99,6 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 
 	if err != nil {
 
-		// If inventory file doesn't exist, return early
 		if os.IsNotExist(err) {
 
 			e.logger.Emit(
@@ -98,9 +106,10 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 				logging.WithDetails(map[string]any{"inventory_file": inventoryFile}),
 			)
 
-			e.progress.Linef("[WARN] %s inventory missing. Run: gitback discover", noun)
-
-			return nil
+			return fmt.Errorf(
+				"%s %w at %s: run `gitback discover` first",
+				strings.ToLower(noun), ErrNoInventory, inventoryFile,
+			)
 		}
 
 		// If there's a different error reading the inventory, log it and return

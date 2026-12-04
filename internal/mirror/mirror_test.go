@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/store"
@@ -107,6 +108,10 @@ func TestSync_failedMirrorsReturnPartialError(t *testing.T) {
 	if err := store.WriteInventory(e.paths.Inventory(domain.KindRepository), inventoryOf(t, domain.KindRepository, good, bad)); err != nil {
 		t.Fatal(err)
 	}
+	// Discovery writes the gist inventory too, even when it is empty.
+	if err := store.WriteInventory(e.paths.Inventory(domain.KindGist), nil); err != nil {
+		t.Fatal(err)
+	}
 	e.cfg.Sync.RetryAttempts = 1
 	e.remoteURL = func(r domain.Repo) string {
 		if r.Name == "bad" {
@@ -164,5 +169,60 @@ func TestCloneArgs_endOptionsBeforeTheURL(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("args = %v, want %v", got, want)
 		}
+	}
+}
+
+// A missing inventory means discovery has not run. Sync must fail, and must
+// not touch mirrors.json: an exit-0 run that overwrote the state with zero
+// repositories would make a never-synced install look healthy.
+func TestSync_missingInventoryIsAnErrorAndKeepsState(t *testing.T) {
+
+	e := newSyncEngine(t, "unused")
+
+	// A state file from an earlier real sync.
+	earlier := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	err := store.SaveMirrors(e.paths.MirrorsStateFile, earlier, earlier, []domain.Outcome{
+		{Key: "owner/kept", LastSuccess: true},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(e.paths.MirrorsStateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// No inventory file is written.
+	err = e.Sync(context.Background())
+
+	if !errors.Is(err, ErrNoInventory) {
+		t.Fatalf("Sync() error = %v, want ErrNoInventory", err)
+	}
+	if !strings.Contains(err.Error(), "gitback discover") {
+		t.Errorf("error %q does not tell the person what to run", err)
+	}
+
+	after, readErr := os.ReadFile(e.paths.MirrorsStateFile)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(after) != string(before) {
+		t.Error("mirrors.json was rewritten by a sync that never started")
+	}
+}
+
+// An inventory that exists but lists nothing is a real discovery result
+// (an account with no gists, say). It is not an error.
+func TestSync_emptyInventoryIsNotAnError(t *testing.T) {
+
+	e := newSyncEngine(t, "unused")
+	e.cfg.GitHub.BackupGists = false
+
+	if err := store.WriteInventory(e.paths.Inventory(domain.KindRepository), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.Sync(context.Background()); err != nil {
+		t.Fatalf("Sync() with an empty inventory = %v, want nil", err)
 	}
 }
