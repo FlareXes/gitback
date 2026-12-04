@@ -1,6 +1,3 @@
-// internal/doctor/doctor.go
-// Package doctor provides health check and diagnostic functionality.
-
 package doctor
 
 import (
@@ -12,13 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/ownership"
-	rt "github.com/flarexes/gitback/internal/runtime"
-	"github.com/google/go-github/v88/github"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // Generate runs every diagnostic doctor is able to run given whatever state
@@ -26,7 +21,7 @@ import (
 // or invalid config is reported as a failed check, not a hard error, so
 // the rest of the checks still run and the user gets a full picture of
 // what's wrong in one pass.
-func Generate(layout rt.Layout, logger *logging.Logger) (*Report, error) {
+func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 
 	report := &Report{}
 
@@ -48,19 +43,19 @@ func Generate(layout rt.Layout, logger *logging.Logger) (*Report, error) {
 	// Configuration
 	//
 	// A missing/invalid config is reported as a failed check, not a
-	// reason to stop — everything else below is layout-based and can
+	// reason to stop — everything else below is paths-based and can
 	// still be checked without it.
 	// ------------------------------------------------------------------
 
 	report.AddCheck(
 		checkFile(
 			"config file",
-			layout.ConfigFile,
+			paths.ConfigFile,
 			`Run "gitback init"`,
 		),
 	)
 
-	cfg, err := config.Load(layout)
+	cfg, err := config.Load(paths)
 
 	if err != nil {
 
@@ -86,27 +81,27 @@ func Generate(layout rt.Layout, logger *logging.Logger) (*Report, error) {
 	// ------------------------------------------------------------------
 	// Filesystem
 	//
-	// Token, log, and state dir come from Layout, so they're checked
+	// Token, log, and state dir come from Paths, so they're checked
 	// regardless of whether config loaded successfully.
 	// ------------------------------------------------------------------
 
 	report.AddCheck(
 		checkTokenAvailable(
-			layout.TokenFile,
+			paths.TokenFile,
 		),
 	)
 
 	report.AddCheck(
 		checkWritableFile(
 			"log file",
-			logging.CurrentLogFilePath(layout.LogDir),
+			logging.CurrentLogFilePath(paths.LogDir),
 		),
 	)
 
 	report.AddCheck(
 		checkDirectory(
 			"state directory",
-			layout.StateDir,
+			paths.StateDir,
 		),
 	)
 
@@ -137,8 +132,8 @@ func Generate(layout rt.Layout, logger *logging.Logger) (*Report, error) {
 	// ------------------------------------------------------------------
 
 	if cfg != nil {
-		report.AddCheck(checkOwnership("mirror ownership", cfg.Storage.MirrorRoot, layout))
-		report.AddCheck(checkOwnership("snapshot ownership", cfg.Snapshot.OutputDirectory, layout))
+		report.AddCheck(checkOwnership("mirror ownership", cfg.Storage.MirrorRoot, paths))
+		report.AddCheck(checkOwnership("snapshot ownership", cfg.Snapshot.OutputDirectory, paths))
 	}
 
 	// ------------------------------------------------------------------
@@ -148,7 +143,7 @@ func Generate(layout rt.Layout, logger *logging.Logger) (*Report, error) {
 	// config, so this still runs even if config failed to load.
 	// ------------------------------------------------------------------
 
-	token, _ := config.ReadToken(layout, logger)
+	token, _ := config.ReadToken(paths, logger)
 
 	report.AddChecks(checkGitHubToken(token))
 
@@ -309,9 +304,9 @@ func checkDirectory(name, path string) Check {
 }
 
 // checkOwnership fails when dir's ownership marker names another instance.
-func checkOwnership(name, dir string, layout rt.Layout) Check {
+func checkOwnership(name, dir string, paths store.Paths) Check {
 
-	err := ownership.Check(dir, layout.ConfigFile)
+	err := store.CheckOwner(dir, paths.ConfigFile)
 	if err == nil {
 		return Check{Name: name, Success: true}
 	}
@@ -321,7 +316,7 @@ func checkOwnership(name, dir string, layout rt.Layout) Check {
 		Success: false,
 		Message: err.Error(),
 		Recommendation: "Point this instance at a directory it owns, or delete the " +
-			ownership.MarkerName + " file if the other instance is retired.",
+			store.OwnerMarkerName + " file if the other instance is retired.",
 	}
 }
 
@@ -336,7 +331,7 @@ func checkGitHubToken(token string) []Check {
 		}}
 	}
 
-	client, err := github.NewClient(github.WithAuthToken(token))
+	client, err := ghauth.NewClient(token)
 	if err != nil {
 		return []Check{{
 			Name:           "github authentication",
@@ -346,7 +341,10 @@ func checkGitHubToken(token string) []Check {
 		}}
 	}
 
-	_, resp, authErr := client.Users.Get(context.Background(), "")
+	// A stalled connection must show up as a failed check, not a hung doctor.
+	authCtx, cancelAuth := context.WithTimeout(context.Background(), 30*time.Second)
+	_, resp, authErr := client.Users.Get(authCtx, "")
+	cancelAuth()
 
 	authCheck := Check{
 		Name:           "github authentication",
@@ -382,16 +380,15 @@ func expiryCheck(status ghauth.ExpiryStatus, expiresAt time.Time) Check {
 		return Check{
 			Name:           name,
 			Success:        false,
-			Message:        fmt.Sprintf("token expired on %s", clock.HumanDate(expiresAt)),
+			Message:        "token " + ghauth.DescribeExpiry(expiresAt, time.Now()),
 			Recommendation: "Generate a new token and run `gitback init --force` (or `gitback init --use-env-token`).",
 		}
 
 	case ghauth.ExpiringSoon:
-		days := int(time.Until(expiresAt).Hours() / 24)
 		return Check{
 			Name:           name,
 			Success:        false,
-			Message:        fmt.Sprintf("token expires on %s (in %d day(s))", clock.HumanDate(expiresAt), days),
+			Message:        "token " + ghauth.DescribeExpiry(expiresAt, time.Now()),
 			Recommendation: "Generate a replacement token before this one expires, then run `gitback init --force`.",
 		}
 
@@ -399,7 +396,7 @@ func expiryCheck(status ghauth.ExpiryStatus, expiresAt time.Time) Check {
 		return Check{
 			Name:    name,
 			Success: true,
-			Message: fmt.Sprintf("expires on %s", clock.HumanDate(expiresAt)),
+			Message: fmt.Sprintf("expires on %s", domain.HumanDate(expiresAt)),
 		}
 	}
 }

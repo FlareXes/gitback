@@ -1,5 +1,3 @@
-// internal/logging/logger.go
-
 package logging
 
 import (
@@ -16,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
+	"github.com/flarexes/gitback/internal/domain"
 )
 
 type Logger struct {
@@ -27,6 +25,12 @@ type Logger struct {
 
 	encoder *json.Encoder
 	file    *os.File
+
+	// writeErr is the first error from writing a log line, and writeFailures
+	// counts them all. A log that cannot be written must not stop a backup,
+	// but it must not go unnoticed either: see WriteFailures.
+	writeErr      error
+	writeFailures int
 
 	mu sync.Mutex
 }
@@ -247,9 +251,11 @@ func (l *Logger) Close() error {
 // Option customizes one Entry beyond what its EventDef fixes.
 type Option func(*Entry)
 
-// WithAsset sets the specific repository or gist this entry concerns.
-func WithAsset(name string) Option {
-	return func(e *Entry) { e.Asset = name }
+// WithRepo sets the repository or gist this entry concerns. The log always
+// holds its Key ("owner/name" or "gist/<id>"), so the same repository reads
+// the same in every entry.
+func WithRepo(r domain.Repo) Option {
+	return func(e *Entry) { e.Repo = r.Key() }
 }
 
 // WithDuration records how long the described operation took.
@@ -268,10 +274,10 @@ func WithError(err error) Option {
 	}
 }
 
-// WithCause classifies the failure into one of the fixed Cause
+// WithCause classifies the failure into one of the fixed domain.Cause
 // categories. Only use when the call site genuinely knows the
 // category for certain — never guess.
-func WithCause(cause Cause) Option {
+func WithCause(cause domain.Cause) Option {
 	return func(e *Entry) { e.Cause = cause }
 }
 
@@ -303,7 +309,7 @@ func (l *Logger) Emit(def EventDef, opts ...Option) {
 
 	entry := Entry{
 		SchemaVersion: schemaVersion,
-		Timestamp:     clock.LocalRFC3339Now(),
+		Timestamp:     domain.Wall(time.Now()),
 		Level:         def.Level,
 		RunID:         l.runID,
 		Host:          l.host,
@@ -319,7 +325,27 @@ func (l *Logger) Emit(def EventDef, opts ...Option) {
 		opt(&entry)
 	}
 
-	_ = l.encoder.Encode(entry)
+	if err := l.encoder.Encode(entry); err != nil {
+		if l.writeErr == nil {
+			l.writeErr = err
+		}
+		l.writeFailures++
+	}
+}
+
+// WriteFailures reports how many log lines could not be written (a full disk,
+// a removed directory) and the first error. The backup carries on regardless;
+// whoever closes the logger is expected to tell the person, since the log
+// cannot.
+func (l *Logger) WriteFailures() (count int, first error) {
+	if l == nil {
+		return 0, nil
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.writeFailures, l.writeErr
 }
 
 // generateRunID returns a random 4-byte run identifier, hex-encoded

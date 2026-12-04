@@ -1,17 +1,12 @@
-// internal/ghauth/ghauth.go
-//
-// Package ghauth centralizes everything gitback knows about GitHub
-// token health: reading the expiration GitHub attaches to
-// authenticated API responses, and turning an authentication failure
-// into a message that explains what's actually wrong.
 package ghauth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/google/go-github/v88/github"
 )
 
@@ -85,6 +80,25 @@ func CheckExpiration(resp *github.Response) (status ExpiryStatus, expiresAt time
 	}
 }
 
+// DescribeExpiry says when a token expires, or expired, in words for a person:
+// "expired on 2 Jan 2026", "expires on 9 Jan 2026 (in 3 day(s))" or
+// "expires on 9 Jan 2026 (within a day)". A token that has already expired is
+// never described with a negative number of days.
+func DescribeExpiry(expiresAt, now time.Time) string {
+	date := domain.HumanDate(expiresAt)
+
+	if !now.Before(expiresAt) {
+		return "expired on " + date
+	}
+
+	days := int(expiresAt.Sub(now).Hours() / 24)
+	if days < 1 {
+		return fmt.Sprintf("expires on %s (within a day)", date)
+	}
+
+	return fmt.Sprintf("expires on %s (in %d day(s))", date, days)
+}
+
 // IsUnauthorized reports whether err represents GitHub rejecting the
 // request's credentials specifically (HTTP 401) — as opposed to a
 // network failure, rate limiting, or any other error shape.
@@ -116,10 +130,42 @@ func Diagnose(err error, resp *github.Response) (message string, ok bool) {
 	if status == Expired {
 		return fmt.Sprintf(
 			"GitHub rejected the token: it expired on %s. Generate a new token and run `gitback init --force` (or `gitback init --use-env-token`).",
-			clock.HumanDate(expiresAt),
+			domain.HumanDate(expiresAt),
 		), true
 	}
 
 	return "GitHub rejected the token (invalid, revoked, or insufficient permissions). " +
 		"Verify the token and its permissions, or generate a new one and run `gitback init --force`.", true
+}
+
+// Login asks GitHub who the token belongs to and returns that account's
+// login name. It is how `gitback init` proves a token works before
+// anything is saved.
+//
+// On an authentication failure the returned error already carries the
+// explanation from Diagnose (expired, revoked, ...), so callers can show it
+// as it is. Any other failure (network, rate limit) is wrapped unchanged.
+func Login(ctx context.Context, token string) (string, error) {
+
+	client, err := NewClient(token)
+	if err != nil {
+		return "", err
+	}
+
+	user, resp, err := client.Users.Get(ctx, "")
+	if err != nil {
+		if msg, ok := Diagnose(err, resp); ok {
+			return "", fmt.Errorf("github authentication failed: %s", msg)
+		}
+		return "", fmt.Errorf("github authentication failed: %w", err)
+	}
+
+	return user.GetLogin(), nil
+}
+
+// NewClient returns a GitHub API client that authenticates with token. It is
+// the only place GitBack builds one, so anything every request needs
+// (authentication today; timeouts or a User-Agent later) is set here.
+func NewClient(token string) (*github.Client, error) {
+	return github.NewClient(github.WithAuthToken(token))
 }

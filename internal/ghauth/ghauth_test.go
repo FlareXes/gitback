@@ -1,5 +1,3 @@
-// internal/ghauth/ghauth_test.go
-
 package ghauth
 
 import (

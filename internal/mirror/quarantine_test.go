@@ -1,5 +1,3 @@
-// internal/mirror/quarantine_test.go
-
 package mirror
 
 import (
@@ -10,15 +8,20 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
+	"github.com/flarexes/gitback/internal/domain"
 )
+
+// testRepo is the repo most tests sync. Its mirror path is
+// <mirror root>/repositories/owner/x.git.
+var testRepo = domain.Repo{Kind: domain.KindRepository, Owner: "owner", Name: "x"}
 
 // quarantineNames lists the entries in one owner's quarantine directory.
 func quarantineNames(t *testing.T, e *Engine, owner string) []string {
 	t.Helper()
 
-	entries, err := os.ReadDir(filepath.Join(e.cfg.QuarantineDir(), "repositories", owner))
+	entries, err := os.ReadDir(filepath.Join(e.cfg.Mirrors().QuarantineDir(), "repositories", owner))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -33,18 +36,26 @@ func quarantineNames(t *testing.T, e *Engine, owner string) []string {
 	return names
 }
 
-// newSyncEngine builds an Engine over a disposable tree. A nil logger is
-// fine: Emit is nil-safe.
-func newSyncEngine(t *testing.T) *Engine {
+// newSyncEngine builds an Engine over a disposable tree that clones every
+// repo from the local bare repository at remote instead of from GitHub. A
+// nil logger is fine: Emit is nil-safe.
+func newSyncEngine(t *testing.T, remote string) *Engine {
 	t.Helper()
 
-	cfg, layout := orphanFixture(t, nil)
+	cfg, paths := orphanFixture(t, nil)
 
 	// createAskPassScript writes into TempDir, which real runs get from
-	// layout.EnsureDirs().
-	mkdirAll(t, layout.TempDir)
+	// paths.EnsureDirs().
+	mkdirAll(t, paths.TempDir)
 
-	return New(cfg, layout, nil)
+	e := New(cfg, paths, nil, nil)
+	e.remoteURL = func(domain.Repo) string { return remote }
+
+	// The tests clone from a local path, which git treats as the "file"
+	// transport; production allows https only.
+	e.protocols = "https:file"
+
+	return e
 }
 
 // makeRemote builds a small bare repository to sync from. Cloning a local
@@ -93,10 +104,10 @@ func makeRemote(t *testing.T) string {
 // The cleanup must remove every copy of this mirror and nothing else.
 func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 
-	cfg, layout := orphanFixture(t, nil)
-	e := New(cfg, layout, nil)
+	cfg, paths := orphanFixture(t, nil)
+	e := New(cfg, paths, nil, nil)
 
-	q := filepath.Join(cfg.QuarantineDir(), "repositories")
+	q := filepath.Join(cfg.Mirrors().QuarantineDir(), "repositories")
 
 	for _, name := range []string{
 		"owner/x.git",                      // plain copy
@@ -109,9 +120,7 @@ func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 		mkdirAll(t, filepath.Join(q, name))
 	}
 
-	target := filepath.Join(cfg.RepositoryMirrorRoot(), "owner", "x.git")
-
-	if err := e.cleanupQuarantine(target); err != nil {
+	if err := e.cleanupQuarantine(testRepo); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -128,7 +137,7 @@ func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 // cleaned up, so pin them together.
 func TestCanonicalMirrorName_recognizesWhatQuarantineMirrorProduces(t *testing.T) {
 
-	suffixed := "x.git." + clock.FilenameUTCNow()
+	suffixed := "x.git." + domain.FileStamp(time.Now())
 
 	if got := canonicalMirrorName(suffixed); got != "x.git" {
 		t.Errorf("canonicalMirrorName(%q) = %q, want %q", suffixed, got, "x.git")
@@ -140,23 +149,21 @@ func TestCanonicalMirrorName_recognizesWhatQuarantineMirrorProduces(t *testing.T
 func TestSyncMirror_healthyMirror_clearsStaleQuarantine(t *testing.T) {
 
 	remote := makeRemote(t)
-	e := newSyncEngine(t)
+	e := newSyncEngine(t, remote)
 	ctx := context.Background()
 
-	target := filepath.Join(e.cfg.RepositoryMirrorRoot(), "owner", "x.git")
-
 	// The first sync clones the mirror.
-	if err := e.syncMirror(ctx, remote, target); err != nil {
+	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("initial sync: %v", err)
 	}
 
 	// Earlier interrupted runs left quarantined copies of it.
-	q := filepath.Join(e.cfg.QuarantineDir(), "repositories", "owner")
+	q := filepath.Join(e.cfg.Mirrors().QuarantineDir(), "repositories", "owner")
 	mkdirAll(t, filepath.Join(q, "x.git"))
-	mkdirAll(t, filepath.Join(q, "x.git."+clock.FilenameUTCNow()))
+	mkdirAll(t, filepath.Join(q, "x.git."+domain.FileStamp(time.Now())))
 
 	// The second sync takes the update path.
-	if err := e.syncMirror(ctx, remote, target); err != nil {
+	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
 
@@ -171,12 +178,12 @@ func TestSyncMirror_healthyMirror_clearsStaleQuarantine(t *testing.T) {
 func TestSyncMirror_recovery_leavesNoQuarantineBehind(t *testing.T) {
 
 	remote := makeRemote(t)
-	e := newSyncEngine(t)
+	e := newSyncEngine(t, remote)
 	ctx := context.Background()
 
-	target := filepath.Join(e.cfg.RepositoryMirrorRoot(), "owner", "x.git")
+	target := e.mirrorPath(testRepo)
 
-	if err := e.syncMirror(ctx, remote, target); err != nil {
+	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("initial sync: %v", err)
 	}
 
@@ -206,9 +213,9 @@ func TestSyncMirror_recovery_leavesNoQuarantineBehind(t *testing.T) {
 
 	// An earlier run already quarantined this mirror, so the new copy will
 	// get a timestamp suffix and two copies will exist.
-	mkdirAll(t, filepath.Join(e.cfg.QuarantineDir(), "repositories", "owner", "x.git"))
+	mkdirAll(t, filepath.Join(e.cfg.Mirrors().QuarantineDir(), "repositories", "owner", "x.git"))
 
-	if err := e.syncMirror(ctx, remote, target); err != nil {
+	if err := e.syncMirror(ctx, testRepo); err != nil {
 		t.Fatalf("sync should recover the corrupt mirror: %v", err)
 	}
 
@@ -223,9 +230,9 @@ func TestSyncMirror_recovery_leavesNoQuarantineBehind(t *testing.T) {
 func TestCountQuarantined_countsEachMirrorOnce(t *testing.T) {
 
 	cfg, _ := orphanFixture(t, nil)
-	q := cfg.QuarantineDir()
+	q := cfg.Mirrors().QuarantineDir()
 
-	ts := clock.FilenameUTCNow()
+	ts := domain.FileStamp(time.Now())
 
 	mkdirAll(t, filepath.Join(q, "repositories", "owner", "a.git"))
 	mkdirAll(t, filepath.Join(q, "repositories", "owner", "a.git."+ts)) // second copy of a

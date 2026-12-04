@@ -1,15 +1,13 @@
-// internal/version/version.go
-
 package version
 
 import "runtime/debug"
 
+// Version is the release version. Release builds set it with
 //
-// Injected during release builds via ldflags.
-// Defaults to Go build version for local builds.
-// Falls back to "dev" when build metadata is unavailable.
+//	-ldflags "-X github.com/flarexes/gitback/internal/version.Version=1.2.3"
 //
-
+// (the Makefile does). It stays "dev" for a plain `go build`, in which case
+// Get falls back to the module version Go recorded, if any.
 var Version = "dev"
 
 func Get() string {

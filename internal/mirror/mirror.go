@@ -1,5 +1,3 @@
-// internal/mirror/mirror.go
-
 package mirror
 
 import (
@@ -11,64 +9,66 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
 )
 
-// isCancelled reports whether err is (or wraps) a context cancellation,
-// as opposed to a genuine operation failure.
-func isCancelled(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-}
-
-func printSyncSummary(label string, assets []state.Asset) {
+// reportSyncSummary tells the person how many mirrors of one kind synced.
+func reportSyncSummary(progress domain.Progress, label string, outcomes []domain.Outcome) {
 
 	var failed []string
 	var healthy int
 
-	for _, asset := range assets {
+	for _, outcome := range outcomes {
 
-		if asset.LastSuccess {
+		if outcome.LastSuccess {
 			healthy++
 			continue
 		}
 
-		failed = append(failed, asset.Name)
+		failed = append(failed, outcome.Key)
 	}
 
-	fmt.Println()
-	fmt.Println(label)
+	progress.Line("")
+	progress.Line(label)
 
-	fmt.Printf("  Total:   %d\n", len(assets))
-	fmt.Printf("  Healthy: %d\n", healthy)
-	fmt.Printf("  Failed:  %d\n", len(failed))
+	progress.Linef("  Total:   %d", len(outcomes))
+	progress.Linef("  Healthy: %d", healthy)
+	progress.Linef("  Failed:  %d", len(failed))
 
 	if len(failed) > 0 {
 
-		fmt.Println()
-		fmt.Println("  Failed assets:")
+		progress.Line("")
+		progress.Line("  Failed:")
 
-		for _, asset := range failed {
-			fmt.Printf("    - %s\n", asset)
+		for _, key := range failed {
+			progress.Linef("    - %s", key)
 		}
 	}
 }
 
-// cloneMirror clones repo into target.
+// mirrorPath is the absolute path of repo's mirror: the mirror root plus
+// the path the repo itself says (domain.Repo.RelPath). Sync, quarantine and
+// orphan detection all go through RelPath, so they cannot disagree about
+// where a mirror lives.
+func (e *Engine) mirrorPath(repo domain.Repo) string {
+	return e.cfg.Mirrors().Live(repo)
+}
+
+// cloneMirror clones repo into its mirror path.
 //
-// The clone is written to a staging path (target + ".tmp") and only
+// The clone is written to a staging path (the mirror path + ".tmp") and only
 // renamed into place once it completes successfully.
-func (e *Engine) cloneMirror(ctx context.Context, repo string, target string) error {
+func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 
 	start := time.Now()
 
-	repoName := assetName(repo)
-
-	e.logger.Emit(logging.Events.Mirror.CloneStarted, logging.WithAsset(repoName))
+	target := e.mirrorPath(repo)
+	e.logger.Emit(logging.Events.Mirror.CloneStarted, logging.WithRepo(repo))
 
 	askPass, err := e.createAskPassScript()
 	if err != nil {
-		return fmt.Errorf("create askpass script in %s: %w", e.layout.TempDir, err)
+		return fmt.Errorf("create askpass script in %s: %w", e.paths.TempDir, err)
 	}
 
 	defer os.Remove(askPass)
@@ -92,13 +92,10 @@ func (e *Engine) cloneMirror(ctx context.Context, repo string, target string) er
 
 	output, err := e.runGit(
 		ctx,
-		repoName,
+		repo,
 		e.gitEnv(askPass),
 
-		"clone",
-		"--mirror",
-		repo,
-		staging,
+		cloneArgs(e.remoteURL(repo), staging)...,
 	)
 
 	if err != nil {
@@ -110,19 +107,20 @@ func (e *Engine) cloneMirror(ctx context.Context, repo string, target string) er
 		// accumulating .tmp directories with every failed attempt.
 		_ = os.RemoveAll(staging)
 
-		if isCancelled(err) {
+		if domain.IsCancelled(err) {
 			e.logger.Emit(
 				logging.Events.Mirror.CloneInterrupted,
-				logging.WithAsset(repoName),
-				logging.WithCause(logging.CauseCancelled),
+				logging.WithRepo(repo),
+				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
 		}
 
 		e.logger.Emit(
 			logging.Events.Mirror.CloneFailed,
-			logging.WithAsset(repoName),
-			logging.WithError(fmt.Errorf("%s", gitErrorMessage(output, err))),
+			logging.WithRepo(repo),
+			logging.WithError(err),
+			logging.WithCause(causeOf(err)),
 		)
 		return err
 	}
@@ -148,54 +146,68 @@ func (e *Engine) cloneMirror(ctx context.Context, repo string, target string) er
 
 	e.logger.Emit(
 		logging.Events.Mirror.CloneCompleted,
-		logging.WithAsset(repoName),
+		logging.WithRepo(repo),
 		logging.WithDuration(time.Since(start)),
 	)
 
 	return nil
 }
 
-func (e *Engine) updateMirror(ctx context.Context, target string) error {
+// cloneArgs is the git command that makes a new mirror of url at staging.
+// The "--" means nothing after it can be read as an option, whatever the URL
+// or path looks like. The URL has already been checked by ParseCloneURL, so
+// this is a second lock on the same door.
+func cloneArgs(url, staging string) []string {
+	return []string{"clone", "--mirror", "--", url, staging}
+}
+
+// updateArgs is the git command that brings the mirror at target up to date.
+// --prune is added only when the person asked for mirrors that follow upstream
+// deletions (config: sync.prune).
+func updateArgs(target string, prune bool) []string {
+	args := []string{"-C", target, "remote", "update"}
+	if prune {
+		args = append(args, "--prune")
+	}
+	return args
+}
+
+func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 	start := time.Now()
 
-	repoName := assetName(target)
-
-	e.logger.Emit(logging.Events.Mirror.UpdateStarted, logging.WithAsset(repoName))
+	target := e.mirrorPath(repo)
+	e.logger.Emit(logging.Events.Mirror.UpdateStarted, logging.WithRepo(repo))
 
 	askPass, err := e.createAskPassScript()
 	if err != nil {
-		return fmt.Errorf("create askpass script in %s: %w", e.layout.TempDir, err)
+		return fmt.Errorf("create askpass script in %s: %w", e.paths.TempDir, err)
 	}
 
 	defer os.Remove(askPass)
 
-	output, err := e.runGit(
+	_, err = e.runGit(
 		ctx,
-		repoName,
+		repo,
 		e.gitEnv(askPass),
-
-		"-C",
-		target,
-		"remote",
-		"update",
-		"--prune",
+		updateArgs(target, e.cfg.Sync.Prune)...,
 	)
 
 	if err != nil {
 
-		if isCancelled(err) {
+		if domain.IsCancelled(err) {
 			e.logger.Emit(
 				logging.Events.Mirror.UpdateInterrupted,
-				logging.WithAsset(repoName),
-				logging.WithCause(logging.CauseCancelled),
+				logging.WithRepo(repo),
+				logging.WithCause(domain.CauseCancelled),
 			)
 			return err
 		}
 
 		e.logger.Emit(
 			logging.Events.Mirror.UpdateFailed,
-			logging.WithAsset(repoName),
-			logging.WithError(fmt.Errorf("%s", gitErrorMessage(output, err))),
+			logging.WithRepo(repo),
+			logging.WithError(err),
+			logging.WithCause(causeOf(err)),
 		)
 
 		return err
@@ -203,41 +215,41 @@ func (e *Engine) updateMirror(ctx context.Context, target string) error {
 
 	e.logger.Emit(
 		logging.Events.Mirror.UpdateCompleted,
-		logging.WithAsset(repoName),
+		logging.WithRepo(repo),
 		logging.WithDuration(time.Since(start)),
 	)
 
 	return nil
 }
 
-// refreshMirror brings the live mirror at target up to date: it clones a
+// refreshMirror brings the live mirror of repo up to date: it clones a
 // missing mirror, recovers a corrupt one (quarantine, fresh clone, swap),
 // or updates a healthy one. It does not touch leftover quarantined
 // copies; syncMirror does that once this succeeds.
-func (e *Engine) refreshMirror(ctx context.Context, url string, target string) error {
+func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 
-	// Clone if asset doesn't exist.
+	target := e.mirrorPath(repo)
+
+	// Clone if the mirror doesn't exist.
 	if _, err := os.Stat(target); os.IsNotExist(err) {
-		return e.cloneMirror(ctx, url, target)
+		return e.cloneMirror(ctx, repo)
 	}
 
 	// Validate the existing mirror before attempting to update it.
-	if err := e.validateMirror(ctx, target); err != nil {
+	if err := e.validateMirror(ctx, repo); err != nil {
 
 		// Corrupt mirrors cannot be updated; return error for retry logic.
 		if errors.Is(err, ErrMirrorCorrupt) {
 
 			// Log the corruption event.
-			repoName := assetName(target)
-
 			e.logger.Emit(
 				logging.Events.Mirror.CorruptionDetected,
-				logging.WithAsset(repoName),
-				logging.WithCause(logging.CauseCorruption),
+				logging.WithRepo(repo),
+				logging.WithCause(domain.CauseCorruption),
 			)
 
 			// Quarantine the corrupt mirror.
-			quarantinePath, qerr := e.quarantineMirror(target)
+			quarantinePath, qerr := e.quarantineMirror(repo)
 			if qerr != nil {
 				return qerr
 			}
@@ -245,34 +257,34 @@ func (e *Engine) refreshMirror(ctx context.Context, url string, target string) e
 			if ctx.Err() != nil {
 				e.logger.Emit(
 					logging.Events.Mirror.RecoveryDeferred,
-					logging.WithAsset(repoName),
-					logging.WithCause(logging.CauseCancelled),
+					logging.WithRepo(repo),
+					logging.WithCause(domain.CauseCancelled),
 				)
 				return ctx.Err()
 			}
 
 			// Try to recover the corrupt mirror.
-			if rerr := e.recoverCorruptMirror(ctx, url, target, quarantinePath); rerr != nil {
+			if rerr := e.recoverCorruptMirror(ctx, repo, quarantinePath); rerr != nil {
 
-				if isCancelled(rerr) {
+				if domain.IsCancelled(rerr) {
 					e.logger.Emit(
 						logging.Events.Mirror.RecoveryInterrupted,
-						logging.WithAsset(repoName),
-						logging.WithCause(logging.CauseCancelled),
+						logging.WithRepo(repo),
+						logging.WithCause(domain.CauseCancelled),
 					)
 					return rerr
 				}
 
 				e.logger.Emit(
 					logging.Events.Mirror.RecoveryFailed,
-					logging.WithAsset(repoName),
+					logging.WithRepo(repo),
 					logging.WithError(rerr),
 				)
 
 				return rerr
 			}
 
-			e.logger.Emit(logging.Events.Mirror.RecoverySucceeded, logging.WithAsset(repoName))
+			e.logger.Emit(logging.Events.Mirror.RecoverySucceeded, logging.WithRepo(repo))
 
 			return nil
 		}
@@ -280,27 +292,27 @@ func (e *Engine) refreshMirror(ctx context.Context, url string, target string) e
 		return err
 	}
 
-	// Update existing asset.
-	return e.updateMirror(ctx, target)
+	// Update the existing mirror.
+	return e.updateMirror(ctx, repo)
 }
 
-// syncMirror brings the mirror at target up to date, then clears any
-// quarantined copies of it.
+// syncMirror brings the mirror of repo up to date, then clears any
+// quarantined copies of it. It works the same for repositories and gists.
 //
 // The rule is that quarantine holds only unresolved mirrors, and a
 // mirror is resolved once its live copy is verified healthy.
-func (e *Engine) syncMirror(ctx context.Context, url string, target string) error {
+func (e *Engine) syncMirror(ctx context.Context, repo domain.Repo) error {
 
-	if err := e.refreshMirror(ctx, url, target); err != nil {
+	if err := e.refreshMirror(ctx, repo); err != nil {
 		return err
 	}
 
 	// Best-effort: failing to tidy quarantine must not turn a mirror
 	// that synced successfully into a failed one.
-	if err := e.cleanupQuarantine(target); err != nil {
+	if err := e.cleanupQuarantine(repo); err != nil {
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineCleanupFailed,
-			logging.WithAsset(assetName(target)),
+			logging.WithRepo(repo),
 			logging.WithError(err),
 		)
 	}
@@ -313,19 +325,18 @@ func (e *Engine) syncMirror(ctx context.Context, url string, target string) erro
 // replacement has been verified.
 func (e *Engine) recoverCorruptMirror(
 	ctx context.Context,
-	url string,
-	target string,
+	repo domain.Repo,
 	quarantine string,
 ) error {
 
-	// cloneMirror already stages to target+".tmp" and only renames into
+	// cloneMirror already stages to <mirror path>.tmp and only renames into
 	// place on success, so recovery's "clone fresh, verify, activate"
 	// need is met by cloneMirror + validateMirror directly.
-	if err := e.cloneMirror(ctx, url, target); err != nil {
+	if err := e.cloneMirror(ctx, repo); err != nil {
 		return err
 	}
 
-	if err := e.validateMirror(ctx, target); err != nil {
+	if err := e.validateMirror(ctx, repo); err != nil {
 		return err
 	}
 
@@ -333,7 +344,7 @@ func (e *Engine) recoverCorruptMirror(
 	if err := os.RemoveAll(quarantine); err != nil {
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineCleanupFailed,
-			logging.WithAsset(filepath.Base(target)),
+			logging.WithRepo(repo),
 			logging.WithError(err),
 		)
 	}

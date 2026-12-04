@@ -1,75 +1,41 @@
-// internal/discover/discovery.go
-
 package discovery
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 	"github.com/google/go-github/v88/github"
 )
 
 type DiscoverResult struct {
-	URLs      []string
+	Repos     []domain.Repo
 	RateLimit github.Rate
 }
 
 func (c *Client) Discover(ctx context.Context) error {
 
-	// Repository
-	result, err := c.discoverRepositories(ctx)
-
+	repoCount, err := c.discoverAndSave(ctx, domain.KindRepository)
 	if err != nil {
 		return err
 	}
 
-	repoCount := len(result.URLs)
-
-	// Save repository URLs to inventory file
-	if err := state.WriteInventory(
-		c.layout.RepositoryInventoryFile,
-		result.URLs,
-	); err != nil {
-
-		return err
-	}
-
-	// Log discovery completion
-	c.logDiscovery("repositories", repoCount, c.layout.RepositoryInventoryFile, result.RateLimit)
-
-	// Gist
 	gistCount := 0
 
 	if c.cfg.GitHub.BackupGists {
 
-		result, err := c.discoverGists(ctx)
-
+		gistCount, err = c.discoverAndSave(ctx, domain.KindGist)
 		if err != nil {
 			return err
 		}
-
-		gistCount = len(result.URLs)
-
-		// Save gist URLs to inventory file
-		if err := state.WriteInventory(
-			c.layout.GistInventoryFile,
-			result.URLs,
-		); err != nil {
-
-			return err
-		}
-
-		// Log gist completion
-		c.logDiscovery("gists", gistCount, c.layout.GistInventoryFile, result.RateLimit)
 	}
 
-	fmt.Println()
-	fmt.Println("Repository: ", repoCount)
+	c.progress.Line("")
+	c.progress.Linef("Repository:  %d", repoCount)
 
 	if c.cfg.GitHub.BackupGists {
-		fmt.Println("Gist:       ", gistCount)
+		c.progress.Linef("Gist:        %d", gistCount)
 	}
 
 	c.logger.Emit(
@@ -82,6 +48,32 @@ func (c *Client) Discover(ctx context.Context) error {
 	)
 
 	return nil
+}
+
+// discoverAndSave lists every repo of one kind from GitHub, writes the
+// result to that kind's inventory file, and returns how many were found.
+func (c *Client) discoverAndSave(ctx context.Context, kind domain.Kind) (int, error) {
+
+	result, lastResponse, err := c.discoverKind(ctx, kind)
+	if err != nil {
+		return 0, err
+	}
+
+	// The same token lists both kinds, so one expiry warning is enough:
+	// check it on the first listing only.
+	if kind == domain.KindRepository {
+		c.warnIfTokenExpiring(lastResponse)
+	}
+
+	inventoryFile := c.paths.Inventory(kind)
+
+	if err := store.WriteInventory(inventoryFile, result.Repos); err != nil {
+		return 0, err
+	}
+
+	c.logDiscovery(kind.DirName(), len(result.Repos), inventoryFile, result.RateLimit)
+
+	return len(result.Repos), nil
 }
 
 func (c *Client) logDiscovery(

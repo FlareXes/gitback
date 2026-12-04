@@ -1,5 +1,3 @@
-// internal/config/config.go
-
 package config
 
 import (
@@ -9,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
+	"github.com/flarexes/gitback/internal/store"
 	"github.com/spf13/viper"
 )
 
@@ -38,6 +36,19 @@ type SnapshotConfig struct {
 type SyncConfig struct {
 	Workers       int `mapstructure:"workers"`
 	RetryAttempts int `mapstructure:"retry_attempts"`
+
+	// GitTimeoutMinutes caps how long one git command (a clone, an update or
+	// an integrity check) may run. Zero, the default, means no limit: a
+	// repository as large as the Linux kernel can legitimately take hours.
+	// A connection that stops moving data is stopped separately, whatever
+	// this is set to.
+	GitTimeoutMinutes int `mapstructure:"git_timeout_minutes"`
+
+	// Prune makes a mirror follow upstream deletions: a branch or tag deleted
+	// on GitHub is deleted from the mirror too. Off by default, because a
+	// backup that silently loses what you deleted (or what an attacker
+	// deleted) is not much of a backup.
+	Prune bool `mapstructure:"prune"`
 }
 
 type HealthConfig struct {
@@ -53,46 +64,30 @@ type LoggingConfig struct {
 	MinKeep int `mapstructure:"min_keep"`
 }
 
-// RepositoryMirrorRoot, GistMirrorRoot, and QuarantineDir are DERIVED from
-// the user-configured MirrorRoot. They are fixed GitBack conventions, not
-// separate settings.
-func (c Config) RepositoryMirrorRoot() string {
-	return filepath.Join(c.Storage.MirrorRoot, "repositories")
+// Mirrors is the mirror tree under the user-configured MirrorRoot. The
+// per-kind and quarantine directories are fixed GitBack conventions derived
+// from it, not separate settings; store.MirrorTree defines them.
+func (c Config) Mirrors() store.MirrorTree {
+	return store.MirrorTree{Root: c.Storage.MirrorRoot}
 }
 
-func (c Config) GistMirrorRoot() string {
-	return filepath.Join(c.Storage.MirrorRoot, "gists")
-}
-
-// QuarantineDir holds mirrors that failed validation. It lives inside
-// MirrorRoot, beside "repositories" and "gists", for two reasons: quarantining
-// is a rename, which only works within one filesystem, and a location derived
-// from MirrorRoot's parent depends on guessing what that parent is.
-//
-// Invariant: MirrorRoot is not "all mirrors". Only its "repositories" and
-// "gists" subdirectories are. Everything that scans MirrorRoot (orphan
-// detection, health) and the snapshot archive must read those two
-// subdirectories and nothing else; anything new that walks MirrorRoot must
-// do the same, or quarantined copies will be mistaken for live mirrors.
-func (c Config) QuarantineDir() string {
-	return filepath.Join(c.Storage.MirrorRoot, "quarantine")
-}
-
-// Default returns the default configuration, given a resolved Layout so
+// Default returns the default configuration, given a resolved Paths so
 // that default mirror/snapshot paths sit alongside GitBack's other data.
-func Default(layout runtime.Layout) Config {
+func Default(paths store.Paths) Config {
 	return Config{
 		GitHub: GitHubConfig{BackupGists: true},
 		Storage: StorageConfig{
-			MirrorRoot: filepath.Join(layout.DataDir, "mirrors"),
+			MirrorRoot: filepath.Join(paths.DataDir, "mirrors"),
 		},
 		Snapshot: SnapshotConfig{
-			OutputDirectory: filepath.Join(layout.DataDir, "snapshots"),
+			OutputDirectory: filepath.Join(paths.DataDir, "snapshots"),
 			Retention:       0,
 		},
 		Sync: SyncConfig{
 			Workers:       3,
 			RetryAttempts: 3,
+
+			GitTimeoutMinutes: 0,
 		},
 		Health: HealthConfig{
 			MinimumFreeDiskPercent: 20,
@@ -121,6 +116,8 @@ retention = %d
 [sync]
 workers = %d
 retry_attempts = %d
+git_timeout_minutes = %d
+prune = %t
 
 [health]
 minimum_free_disk_percent = %d
@@ -135,6 +132,8 @@ min_keep = %d
 		cfg.Snapshot.Retention,
 		cfg.Sync.Workers,
 		cfg.Sync.RetryAttempts,
+		cfg.Sync.GitTimeoutMinutes,
+		cfg.Sync.Prune,
 		cfg.Health.MinimumFreeDiskPercent,
 		cfg.Logging.RetentionDays,
 		cfg.Logging.MinKeep,
@@ -143,25 +142,25 @@ min_keep = %d
 	return os.WriteFile(path, []byte(content), 0600)
 }
 
-// Load reads and validates configuration using the given Layout to locate
+// Load reads and validates configuration using the given Paths to locate
 // config.toml. It never falls back to defaults — a missing config file is
 // a hard error, since GitBack shouldn't silently run on unconfigured
 // defaults. Run `gitback init` to create one.
-func Load(layout runtime.Layout) (*Config, error) {
+func Load(paths store.Paths) (*Config, error) {
 
-	if _, err := os.Stat(layout.ConfigFile); err != nil {
+	if _, err := os.Stat(paths.ConfigFile); err != nil {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf(
 				"config file not found at %s; run `gitback init`",
-				layout.ConfigFile,
+				paths.ConfigFile,
 			)
 		}
 		return nil, err
 	}
 
-	cfg := Default(layout)
+	cfg := Default(paths)
 
-	if err := ReadConfig(layout, &cfg); err != nil {
+	if err := ReadConfig(paths, &cfg); err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
@@ -188,26 +187,37 @@ func cleanPath(path string) string {
 	return filepath.Clean(path)
 }
 
-func ReadConfig(layout runtime.Layout, cfg *Config) error {
+func ReadConfig(paths store.Paths, cfg *Config) error {
 	v := viper.New()
-	v.SetConfigFile(layout.ConfigFile)
+	v.SetConfigFile(paths.ConfigFile)
 	v.AutomaticEnv()
 
 	if err := v.ReadInConfig(); err != nil {
 		return err
 	}
 
-	return v.Unmarshal(cfg)
+	// Exact: a key GitBack does not know is an error, not something to skip.
+	// A typo such as `retry_atempts` or `prune = true` under the wrong table
+	// would otherwise leave the default in force while the file reads as if
+	// the setting were on, which for a backup tool fails silently.
+	if err := v.UnmarshalExact(cfg); err != nil {
+		return fmt.Errorf(
+			"%s has settings GitBack does not recognise; check spelling and which [table] each setting is under: %w",
+			paths.ConfigFile, err,
+		)
+	}
+
+	return nil
 }
 
-// ReadToken reads the GitHub token from GITBACK_TOKEN or the layout's
+// ReadToken reads the GitHub token from GITBACK_TOKEN or the Paths'
 // token file, and logs which source was used.
 //
 // GITBACK_TOKEN always takes precedence over the token file.
 //
 // logger may be nil (some callers, like doctor, may not have a
 // working logger yet) — Emit is nil-safe, so this never panics.
-func ReadToken(layout runtime.Layout, logger *logging.Logger) (string, error) {
+func ReadToken(paths store.Paths, logger *logging.Logger) (string, error) {
 
 	// Read token from environment variable.
 	if token := strings.TrimSpace(os.Getenv("GITBACK_TOKEN")); token != "" {
@@ -221,7 +231,7 @@ func ReadToken(layout runtime.Layout, logger *logging.Logger) (string, error) {
 	}
 
 	// If no token in environment, read from token file.
-	data, err := os.ReadFile(layout.TokenFile)
+	data, err := os.ReadFile(paths.TokenFile)
 
 	// Formatted error message.
 	errTokenNotConfigured := fmt.Errorf(

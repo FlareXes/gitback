@@ -1,5 +1,3 @@
-// internal/config/validate.go
-
 package config
 
 import (
@@ -41,6 +39,13 @@ func (c *Config) Validate() error {
 		issues = append(
 			issues,
 			"sync.retry_attempts must be >= 1",
+		)
+	}
+
+	if c.Sync.GitTimeoutMinutes < 0 {
+		issues = append(
+			issues,
+			"sync.git_timeout_minutes must be >= 0 (0 means no limit)",
 		)
 	}
 

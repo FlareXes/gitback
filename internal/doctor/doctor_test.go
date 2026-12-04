@@ -1,5 +1,3 @@
-// internal/doctor/doctor_test.go
-
 package doctor
 
 import (
@@ -8,8 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flarexes/gitback/internal/ownership"
-	"github.com/flarexes/gitback/internal/runtime"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 // TestCheckTokenAvailable_envSet_succeedsWithoutFile guards against a
@@ -18,10 +15,10 @@ import (
 // correct, not broken.
 func TestCheckTokenAvailable_envSet_succeedsWithoutFile(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 	t.Setenv("GITBACK_TOKEN", "env-token")
 
-	check := checkTokenAvailable(layout.TokenFile)
+	check := checkTokenAvailable(paths.TokenFile)
 
 	if !check.Success {
 		t.Errorf("expected success when GITBACK_TOKEN is set, got failure: %s", check.Message)
@@ -32,10 +29,10 @@ func TestCheckTokenAvailable_envSet_succeedsWithoutFile(t *testing.T) {
 // correctly flags a genuinely unconfigured installation.
 func TestCheckTokenAvailable_neitherPresent_fails(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 	t.Setenv("GITBACK_TOKEN", "")
 
-	check := checkTokenAvailable(layout.TokenFile)
+	check := checkTokenAvailable(paths.TokenFile)
 
 	if check.Success {
 		t.Error("expected failure when neither GITBACK_TOKEN nor a token file is present")
@@ -46,28 +43,28 @@ func TestCheckTokenAvailable_neitherPresent_fails(t *testing.T) {
 // directory another instance owns and never creates a marker itself.
 func TestCheckOwnership_reportsForeignOwnerWithoutClaiming(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
+	paths := store.NewWithRoot(t.TempDir())
 	dir := t.TempDir()
 
-	if c := checkOwnership("mirror ownership", dir, layout); !c.Success {
+	if c := checkOwnership("mirror ownership", dir, paths); !c.Success {
 		t.Fatalf("unowned directory flagged: %s", c.Message)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ownership.MarkerName)); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, store.OwnerMarkerName)); err == nil {
 		t.Fatal("doctor created a marker")
 	}
 
-	if err := ownership.Claim(dir, "/srv/other/config.toml"); err != nil {
+	if err := store.ClaimOwner(dir, "/srv/other/config.toml"); err != nil {
 		t.Fatal(err)
 	}
-	c := checkOwnership("mirror ownership", dir, layout)
+	c := checkOwnership("mirror ownership", dir, paths)
 	if c.Success || !strings.Contains(c.Message, "/srv/other/config.toml") || c.Recommendation == "" {
 		t.Fatalf("foreign owner not reported usefully: %+v", c)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, ownership.MarkerName), []byte(layout.ConfigFile+"\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, store.OwnerMarkerName), []byte(paths.ConfigFile+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if c := checkOwnership("mirror ownership", dir, layout); !c.Success {
+	if c := checkOwnership("mirror ownership", dir, paths); !c.Success {
 		t.Fatalf("own directory flagged: %s", c.Message)
 	}
 }

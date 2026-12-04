@@ -6,7 +6,7 @@ RELEASE_DIR := $(BUILD_DIR)/gitback-release
 
 LDFLAGS := -s -w -X github.com/flarexes/gitback/internal/version.Version=$(VERSION)
 
-.PHONY: build run test test-verbose test-cover clean release
+.PHONY: build run test test-verbose test-cover fmt-check vet vuln check clean release
 
 build:
 	@mkdir -p $(BUILD_DIR)
@@ -44,6 +44,20 @@ test-cover:
 	go test -race -coverprofile=$(BUILD_DIR)/coverage.out ./...
 	go tool cover -func=$(BUILD_DIR)/coverage.out
 
+# The same checks CI runs, in the order a failure is cheapest to fix.
+fmt-check:
+	@test -z "$$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w on the files above"; exit 1; }
+
+vet:
+	go vet ./...
+
+# Known vulnerabilities in the standard library and in our dependencies.
+# Needs network access to the Go vulnerability database.
+vuln:
+	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+check: fmt-check vet test vuln
+
 clean:
 	rm -f $(BUILD_DIR)/$(BINARY)
 	rm -rf $(RELEASE_DIR)
@@ -56,14 +70,14 @@ clean:
 release:
 	@mkdir -p $(RELEASE_DIR)
 
-	GOOS=linux GOARCH=amd64 \
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 	go build \
 		-trimpath \
 		-ldflags="$(LDFLAGS)" \
 		-o $(RELEASE_DIR)/$(BINARY)-linux-amd64 \
 		./cmd/gitback
 
-	GOOS=linux GOARCH=arm64 \
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
 	go build \
 		-trimpath \
 		-ldflags="$(LDFLAGS)" \

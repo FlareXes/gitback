@@ -8,19 +8,18 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
-	"github.com/flarexes/gitback/internal/clock"
 	"github.com/flarexes/gitback/internal/config"
-	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/mirror"
-	"github.com/flarexes/gitback/internal/runtime"
-	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
-func Generate(cfg *config.Config, layout runtime.Layout) (*HealthReport, error) {
+func Generate(cfg *config.Config, paths store.Paths) (*HealthReport, error) {
 
 	report := &HealthReport{
-		GeneratedAt: clock.LocalRFC3339Now(),
+		GeneratedAt: domain.Wall(time.Now()),
 
 		// Optimistic default. updateStatus function downgrades this based on
 		// what the populate* functions below find.
@@ -36,22 +35,22 @@ func Generate(cfg *config.Config, layout runtime.Layout) (*HealthReport, error) 
 	// only ever appends to warnings/recommendations on failure, never
 	// returns an error. This keeps the report complete even when one
 	// section can't be gathered.
-	populateAssets(cfg, layout, report)
+	populateSyncStatus(cfg, paths, report)
 	populateQuarantine(cfg, report)
-	populateOrphans(cfg, layout, report)
+	populateOrphans(cfg, paths, report)
 	populateSnapshots(cfg, report)
 	populateDisk(cfg, report)
 
 	populateWarnings(cfg, report)
-	populateRecommendations(cfg, layout, report)
+	populateRecommendations(cfg, paths, report)
 	updateStatus(cfg, report)
 
 	return report, nil
 }
 
-func populateAssets(cfg *config.Config, layout runtime.Layout, report *HealthReport) {
+func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
-	data, err := state.LoadMirrors(layout.MirrorsStateFile)
+	data, err := store.LoadMirrors(paths.MirrorsStateFile)
 	if err != nil {
 
 		if errors.Is(err, os.ErrNotExist) {
@@ -67,7 +66,7 @@ func populateAssets(cfg *config.Config, layout runtime.Layout, report *HealthRep
 			)
 			report.Recommendations = append(
 				report.Recommendations,
-				fmt.Sprintf("inspect %s; it may be corrupted", layout.MirrorsStateFile),
+				fmt.Sprintf("inspect %s; it may be corrupted", paths.MirrorsStateFile),
 			)
 		}
 
@@ -82,7 +81,7 @@ func populateAssets(cfg *config.Config, layout runtime.Layout, report *HealthRep
 		switch {
 		case repo.LastSuccess:
 			report.Repositories.Healthy++
-		case repo.Cause == logging.CauseCancelled:
+		case repo.Cause == domain.CauseCancelled:
 			report.Repositories.Interrupted++
 		default:
 			report.Repositories.Failed++
@@ -91,14 +90,14 @@ func populateAssets(cfg *config.Config, layout runtime.Layout, report *HealthRep
 
 	// Gists are optional per config, so only count them if the user
 	// has gist backup enabled — otherwise report.Gists stays zeroed
-	// and PrintReport skips the section entirely.
+	// and the CLI renderer skips the section entirely.
 	if cfg.GitHub.BackupGists {
 		for _, gist := range data.Gists {
 			report.Gists.Total++
 			switch {
 			case gist.LastSuccess:
 				report.Gists.Healthy++
-			case gist.Cause == logging.CauseCancelled:
+			case gist.Cause == domain.CauseCancelled:
 				report.Gists.Interrupted++
 			default:
 				report.Gists.Failed++
@@ -109,7 +108,7 @@ func populateAssets(cfg *config.Config, layout runtime.Layout, report *HealthRep
 
 // populateQuarantine counts mirrors that remain quarantined after
 // automatic recovery attempts. Counting is delegated to the mirror
-// package, which owns the quarantine layout (including the timestamp
+// package, which owns the quarantine paths (including the timestamp
 // suffix on repeated quarantines), so the two can't disagree.
 func populateQuarantine(cfg *config.Config, report *HealthReport) {
 
@@ -128,9 +127,9 @@ func populateQuarantine(cfg *config.Config, report *HealthReport) {
 // populateOrphans records mirrors that exist on disk but are no longer
 // in the inventory. A failure to check is surfaced as a warning
 // without hiding whatever was found.
-func populateOrphans(cfg *config.Config, layout runtime.Layout, report *HealthReport) {
+func populateOrphans(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
-	orphans, err := mirror.FindOrphans(cfg, layout)
+	orphans, err := mirror.FindOrphans(cfg, paths)
 	if err != nil {
 		report.Warnings = append(
 			report.Warnings,
@@ -212,20 +211,20 @@ func populateDisk(cfg *config.Config, report *HealthReport) {
 
 	// More locations can be added here in the future without changing
 	// the rest of the implementation.
-	paths := []string{
+	volumes := []string{
 		cfg.Storage.MirrorRoot,
 	}
 
 	// Snapshots are optional.
 	if cfg.Snapshot.OutputDirectory != "" {
-		paths = append(paths, cfg.Snapshot.OutputDirectory)
+		volumes = append(volumes, cfg.Snapshot.OutputDirectory)
 	}
 
 	// Multiple configured paths may live on the same filesystem.
 	// Track device IDs so we only report each filesystem once.
 	seen := make(map[uint64]struct{})
 
-	for _, path := range paths {
+	for _, path := range volumes {
 
 		disk, err := diskUsage(path)
 		if err != nil {
@@ -253,14 +252,14 @@ func populateDisk(cfg *config.Config, report *HealthReport) {
 // thresholds (disk space, retention) are evaluated against config.
 func populateWarnings(cfg *config.Config, report *HealthReport) {
 
-	// Failed assets (repositories + gists)
-	failedAssets := report.Repositories.Failed + report.Gists.Failed
-	if failedAssets > 0 {
+	// Failed mirrors (repositories + gists)
+	failedMirrors := report.Repositories.Failed + report.Gists.Failed
+	if failedMirrors > 0 {
 		report.Warnings = append(
 			report.Warnings,
 			fmt.Sprintf(
-				"%d assets unhealthy",
-				failedAssets,
+				"%d mirrors unhealthy",
+				failedMirrors,
 			),
 		)
 	}
@@ -305,26 +304,26 @@ func populateWarnings(cfg *config.Config, report *HealthReport) {
 // the warnings above. Kept as a separate pass (rather than merged into
 // populateWarnings) so warnings stay purely descriptive and
 // recommendations stay purely prescriptive.
-func populateRecommendations(cfg *config.Config, layout runtime.Layout, report *HealthReport) {
+func populateRecommendations(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
-	// Failed assets
+	// Failed mirrors
 	if report.Repositories.Failed > 0 || report.Gists.Failed > 0 {
 		report.Recommendations = append(
 			report.Recommendations,
 			fmt.Sprintf(
 				"run `gitback sync` and inspect %s",
-				layout.MirrorsStateFile,
+				paths.MirrorsStateFile,
 			),
 		)
 	}
 
-	// Interrupted assets
+	// Interrupted mirrors
 	interrupted := report.Repositories.Interrupted + report.Gists.Interrupted
 	if interrupted > 0 {
 		report.Recommendations = append(
 			report.Recommendations,
 			fmt.Sprintf(
-				"%d asset(s) were mid-sync when the last run was interrupted; run `gitback sync` to finish them",
+				"%d mirror(s) were mid-sync when the last run was interrupted; run `gitback sync` to finish them",
 				interrupted,
 			),
 		)
@@ -337,7 +336,7 @@ func populateRecommendations(cfg *config.Config, layout runtime.Layout, report *
 			report.Recommendations,
 			fmt.Sprintf(
 				"run `gitback sync` for automatic recovery; if mirrors remain quarantined afterwards, inspect them manually at %s",
-				cfg.QuarantineDir(),
+				cfg.Mirrors().QuarantineDir(),
 			),
 		)
 	}
@@ -361,7 +360,7 @@ func populateRecommendations(cfg *config.Config, layout runtime.Layout, report *
 			report.Recommendations,
 			fmt.Sprintf(
 				"%d quarantined mirror(s) are no longer in the inventory and cannot be recovered automatically; inspect them in %s and remove them if unneeded",
-				n, cfg.QuarantineDir(),
+				n, cfg.Mirrors().QuarantineDir(),
 			),
 		)
 	}
@@ -394,7 +393,7 @@ func populateRecommendations(cfg *config.Config, layout runtime.Layout, report *
 				report.Recommendations,
 				fmt.Sprintf(
 					"gist backup is disabled, but %d existing gist mirror(s) remain at %s; gitback will not update or remove them.",
-					count, cfg.GistMirrorRoot(),
+					count, cfg.Mirrors().KindDir(domain.KindGist),
 				),
 			)
 		}

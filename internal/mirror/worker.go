@@ -1,33 +1,31 @@
-// internal/mirror/worker.go
-
 package mirror
 
 import (
 	"context"
 	"sync"
 
-	"github.com/flarexes/gitback/internal/filesystem"
-	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/domain"
+	"github.com/flarexes/gitback/internal/store"
 )
 
+// SyncFunc brings one repo's mirror up to date.
 type SyncFunc func(
 	context.Context,
-	string,
+	domain.Repo,
 ) error
 
-// buildAsset builds the state.Asset outcome for one sync attempt,
+// buildOutcome builds the domain.Outcome outcome for one sync attempt,
 // given its name and whatever error (if any) syncFn returned.
 //
 // Extracted as its own pure function specifically so this
 // classification logic — success vs. genuine failure vs. cancelled —
 // can be tested directly, with no channels, no WaitGroup, no
 // goroutines at all.
-func buildAsset(name string, err error) state.Asset {
+func buildOutcome(key string, err error) domain.Outcome {
 
 	if err == nil {
-		return state.Asset{
-			Name:        name,
+		return domain.Outcome{
+			Key:         key,
 			LastSuccess: true,
 		}
 	}
@@ -37,16 +35,19 @@ func buildAsset(name string, err error) state.Asset {
 	// failure on one repo must never be misclassified just because
 	// another repo's cancellation flipped the shared context at the same
 	// moment. Disk-full is checked first: it is a real failure.
-	cause := logging.Cause("")
+	cause := domain.Cause("")
 	switch {
-	case filesystem.IsDiskFull(err):
-		cause = logging.CauseDiskFull
-	case isCancelled(err):
-		cause = logging.CauseCancelled
+	case store.IsDiskFull(err):
+		cause = domain.CauseDiskFull
+	case domain.IsCancelled(err):
+		cause = domain.CauseCancelled
+	default:
+		// Set only when git's own message made the category certain.
+		cause = causeOf(err)
 	}
 
-	return state.Asset{
-		Name:        name,
+	return domain.Outcome{
+		Key:         key,
 		LastSuccess: false,
 		Cause:       cause,
 		Error:       err.Error(),
@@ -56,31 +57,31 @@ func buildAsset(name string, err error) state.Asset {
 func (e *Engine) worker(
 	ctx context.Context,
 	syncFn SyncFunc,
-	jobs <-chan string,
-	results chan<- state.Asset,
+	jobs <-chan domain.Repo,
+	results chan<- domain.Outcome,
 	wg *sync.WaitGroup,
 ) {
 
 	defer wg.Done()
 
-	for asset := range jobs {
+	for repo := range jobs {
 
-		err := syncFn(ctx, asset)
+		err := syncFn(ctx, repo)
 
 		// First disk-full wins; later calls are no-ops.
-		if filesystem.IsDiskFull(err) && e.abort != nil {
+		if store.IsDiskFull(err) && e.abort != nil {
 			e.abort(err)
 		}
 
-		results <- buildAsset(assetName(asset), err)
+		results <- buildOutcome(repo.Key(), err)
 	}
 }
 
 func (e *Engine) startWorkers(
 	ctx context.Context,
 	syncFn SyncFunc,
-	jobs <-chan string,
-	results chan<- state.Asset,
+	jobs <-chan domain.Repo,
+	results chan<- domain.Outcome,
 	wg *sync.WaitGroup,
 ) {
 

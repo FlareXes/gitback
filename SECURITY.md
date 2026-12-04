@@ -1,0 +1,81 @@
+# Security
+
+GitBack holds a GitHub token that can read all your repositories, and it
+keeps full copies of them. This page says what it does to protect both, and
+what it does not do.
+
+## Reporting a problem
+
+Please report a vulnerability privately rather than in a public issue: use
+GitHub's "Report a vulnerability" button on the repository's Security tab.
+Include the version (`gitback version`), what you did and what you saw. If
+that button is not there, open an issue that asks for a private channel and
+leave the details out of it.
+
+## What GitBack does
+
+**The token**
+- A saved token lives in the state directory, written atomically with mode
+  `0600` (owner only), also when it replaces an older, looser file. With
+  `--use-env-token` it is never written to disk.
+- The token is checked against GitHub before anything is saved.
+- It reaches `git` through `GIT_ASKPASS`, never in a URL or an argument, so
+  it does not show up in the process list or in git's error output. A small
+  helper script in the state directory reads it from the environment of the
+  `git` process.
+- Typing the token at the prompt does not echo it.
+- Fine-grained, read-only tokens are recommended. GitBack never writes to
+  GitHub.
+
+**Running git**
+- Every `git` command runs with your own git configuration switched off
+  (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` point at `/dev/null`; `GIT_CONFIG_*`,
+  `GIT_DIR`, `GIT_SSH*` and similar variables are removed). A global
+  credential helper never sees the token, and an `insteadOf` rule cannot send
+  a clone somewhere else.
+- Only the `https` transport is allowed. Clone URLs must be exactly
+  `https://github.com/<owner>/<name>.git` or `https://gist.github.com/<id>.git`,
+  and owner and name are restricted to characters that cannot climb out of the
+  mirror directory. Options end before the URL (`--`).
+- A git connection that stops moving data is stopped after two minutes, and
+  each page of the repository and gist listing has a one-minute limit, so a
+  hung connection cannot hold the run lock forever. There is no overall limit
+  on a git command unless you set `git_timeout_minutes`.
+- Integrity checks (`git fsck`) run with the same isolation. A check that
+  could not run is reported as "unverifiable" and never causes a mirror to be
+  moved aside.
+
+**Your files**
+- Mirrors are not pruned by default (`prune = false`), and a corrupt mirror is
+  quarantined, not deleted, until its replacement is verified.
+- Snapshots are mode `0600`, tested with `zstd -t` before they count, and a
+  partial snapshot never deletes older ones.
+- The run lock lives in the owner-only state directory, not in `/tmp`.
+- `config.toml` is read strictly: an unknown setting is an error.
+- Exit status `2` tells a scheduler that a run was degraded without being
+  broken.
+
+## What GitBack does not do
+
+- **It does not encrypt anything.** Mirrors and snapshots hold your private
+  code in the clear. Keep them on an encrypted disk, or encrypt snapshots
+  before copying them off the machine.
+- **Same-user processes can read the token.** It is in the environment of the
+  `git` process while it runs and in the token file. Anything running as your
+  user can read both. GitBack protects against other users and against
+  misconfigured git, not against malware running as you.
+- **Not pruning does not protect against a force-push.** With `prune = false`
+  GitBack keeps branches and tags that were deleted upstream, but `git remote
+  update` still moves a branch to whatever upstream now says. History that was
+  overwritten upstream is overwritten in the mirror too. Keep several
+  snapshots (`retention`) if you need to go back in time.
+- **It does not verify that GitHub is GitHub beyond TLS.** The system's
+  certificate store decides what is trusted, and proxy variables are honoured.
+- **Linux only.** Other systems are not supported or tested.
+
+## Supply chain
+
+CI runs `go vet`, the tests with the race detector and `govulncheck`.
+Dependabot proposes updates to Go modules and workflow actions. Release
+builds are made with `-trimpath`, without cgo, and come with a
+`sha256sum`-format checksum file; verify the download against it.

@@ -1,18 +1,22 @@
-// Package main is the entry point for the gitback CLI.
-// cmd/gitback/main.go
-
 package main
 
 import (
 	"fmt"
 	"os"
 
-	"github.com/flarexes/gitback/internal/cmd"
+	"github.com/flarexes/gitback/internal/cli"
 )
 
 func main() {
-	if err := cmd.Execute(); err != nil {
+	err := cli.Execute()
+
+	switch cli.ExitCode(err) {
+	case cli.ExitOK:
+	case cli.ExitPartial:
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
+		os.Exit(cli.ExitPartial)
+	default:
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
-		os.Exit(1)
+		os.Exit(cli.ExitError)
 	}
 }

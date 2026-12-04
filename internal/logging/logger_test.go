@@ -1,5 +1,3 @@
-// internal/logging/logger_test.go
-
 package logging
 
 import (
@@ -42,6 +40,41 @@ func TestLogger_stampsHomeOnEveryEntry(t *testing.T) {
 
 func TestLogger_defaultLayoutHasNoHomeKey(t *testing.T) {
 	if line := emitAndRead(t, ""); strings.Contains(line, `"home"`) {
-		t.Fatalf("default-layout entry carries a home key: %s", line)
+		t.Fatalf("default-paths entry carries a home key: %s", line)
+	}
+}
+
+// A log that cannot be written must be counted, not silently dropped, so the
+// person can be told their record of the run is incomplete.
+func TestLogger_countsLinesItCouldNotWrite(t *testing.T) {
+	l, err := New(t.TempDir(), "", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l.Emit(Events.Lock.Acquired)
+	if n, first := l.WriteFailures(); n != 0 || first != nil {
+		t.Fatalf("a healthy log reports no failures, got %d, %v", n, first)
+	}
+
+	// Closing the file under the logger makes every later write fail, as a
+	// removed directory or a full disk would.
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	l.Emit(Events.Lock.Acquired)
+	l.Emit(Events.Lock.Released)
+
+	n, first := l.WriteFailures()
+	if n != 2 || first == nil {
+		t.Fatalf("WriteFailures = %d, %v; want 2 and an error", n, first)
+	}
+}
+
+func TestLogger_nilReportsNoFailures(t *testing.T) {
+	var l *Logger
+	if n, err := l.WriteFailures(); n != 0 || err != nil {
+		t.Fatalf("nil logger: %d, %v", n, err)
 	}
 }

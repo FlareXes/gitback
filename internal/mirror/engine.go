@@ -1,5 +1,3 @@
-// internal/mirror/engine.go
-
 package mirror
 
 import (
@@ -8,32 +6,62 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
-	"github.com/flarexes/gitback/internal/filesystem"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
-	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 type Engine struct {
 	cfg    *config.Config
-	layout runtime.Layout
+	paths  store.Paths
 	logger *logging.Logger
 	token  string
+
+	// remoteURL is the URL git clones a repo from. It is always
+	// repo.CloneURL() in real runs; tests replace it to clone from a
+	// local directory instead of GitHub.
+	remoteURL func(domain.Repo) string
+
+	// protocols is git's GIT_ALLOW_PROTOCOL: which transports git may use.
+	// GitBack only ever needs https. Tests that clone from a local path
+	// widen it.
+	protocols string
+
+	// timeout overrides the per-command git limit from the config. Zero
+	// means use sync.git_timeout_minutes; tests set it to milliseconds.
+	timeout time.Duration
+
+	// retryWait is the backoff unit between git attempts (attempt n waits
+	// n times this). Tests shorten it.
+	retryWait time.Duration
+
+	// now is the clock, replaced in tests.
+	now func() time.Time
+
+	// progress receives the lines shown to the person running the sync.
+	// Nil discards them.
+	progress domain.Progress
 
 	// abort stops the whole run with a cause. Set by Sync; nil when a
 	// worker is exercised directly in a test.
 	abort context.CancelCauseFunc
 }
 
-func New(cfg *config.Config, layout runtime.Layout, logger *logging.Logger) *Engine {
+func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) *Engine {
 
-	token, _ := config.ReadToken(layout, logger)
+	token, _ := config.ReadToken(paths, logger)
 
 	return &Engine{
 		cfg:    cfg,
-		layout: layout,
+		paths:  paths,
 		logger: logger,
 		token:  token,
+
+		remoteURL: domain.Repo.CloneURL,
+		protocols: "https",
+		retryWait: 5 * time.Second,
+		now:       time.Now,
+		progress:  progress,
 	}
 }
 
@@ -50,37 +78,35 @@ func (e *Engine) Sync(parent context.Context) error {
 	syncStartedAt := time.Now()
 
 	// Sync repositories
-	repositories, err := e.syncRepositories(
-		ctx,
-	)
+	repositories, err := e.syncKind(ctx, domain.KindRepository)
 
 	if err != nil {
 		return err
 	}
 
 	// Sync Gists
-	var gists []state.Asset
+	var gists []domain.Outcome
 
 	// Skip the gist phase entirely if repos were already interrupted —
 	// starting a new phase after cancellation just repeats the burst.
 	if e.cfg.GitHub.BackupGists && ctx.Err() == nil {
-		gists, err = e.syncGists(ctx)
+		gists, err = e.syncKind(ctx, domain.KindGist)
 		if err != nil {
 			return err
 		}
 	}
 
-	printSyncSummary("Repositories", repositories)
+	reportSyncSummary(e.progress, "Repositories", repositories)
 
 	if e.cfg.GitHub.BackupGists {
-		printSyncSummary("Gists", gists)
+		reportSyncSummary(e.progress, "Gists", gists)
 	}
 
 	syncCompletedAt := time.Now()
 
-	// Save assets metadata such URL with their failed/success status
-	if err := state.SaveMirrors(
-		e.layout.MirrorsStateFile,
+	// Save each repo's outcome (success or failure) to mirrors.json
+	if err := store.SaveMirrors(
+		e.paths.MirrorsStateFile,
 		syncStartedAt,
 		syncCompletedAt,
 		repositories,
@@ -96,7 +122,7 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	// A disk-full abort is a failure, not an interruption: keep it
 	// visible instead of letting it read as a plain cancellation.
-	if cause := context.Cause(ctx); filesystem.IsDiskFull(cause) {
+	if cause := context.Cause(ctx); store.IsDiskFull(cause) {
 		return fmt.Errorf("sync stopped: %w", cause)
 	}
 
@@ -106,16 +132,34 @@ func (e *Engine) Sync(parent context.Context) error {
 		return ctx.Err()
 	}
 
+	// The run completed; say so if some mirrors did not. State is saved and
+	// the other mirrors are fine, so this is not an error to retry but a
+	// result the caller must not mistake for a clean sync.
+	_, _, repoFailed := summarizeOutcomes(repositories)
+	_, _, gistFailed := summarizeOutcomes(gists)
+	if failed := repoFailed + gistFailed; failed > 0 {
+		return &domain.PartialError{
+			Summary: fmt.Sprintf("sync finished but %d %s failed; run `gitback health` for details", failed, plural(failed, "mirror", "mirrors")),
+		}
+	}
+
 	return nil
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func (e *Engine) logSyncSummary(
 	syncStartedAt time.Time,
-	repositories []state.Asset,
-	gists []state.Asset,
+	repositories []domain.Outcome,
+	gists []domain.Outcome,
 ) {
-	repoHealthy, repoInterrupted, repoFailed := summarizeAssets(repositories)
-	gistHealthy, gistInterrupted, gistFailed := summarizeAssets(gists)
+	repoHealthy, repoInterrupted, repoFailed := summarizeOutcomes(repositories)
+	gistHealthy, gistInterrupted, gistFailed := summarizeOutcomes(gists)
 
 	e.logger.Emit(
 		logging.Events.Sync.Summary,
@@ -135,15 +179,15 @@ func (e *Engine) logSyncSummary(
 	)
 }
 
-// summarizeAssets buckets assets into healthy/interrupted/failed using
-// the same rule health.populateAssets already uses (Cause ==
+// summarizeOutcomes buckets outcomes into healthy/interrupted/failed using
+// the same rule health.populateSyncStatus already uses (Cause ==
 // CauseCancelled, not just !LastSuccess).
-func summarizeAssets(assets []state.Asset) (healthy, interrupted, failed int) {
-	for _, a := range assets {
+func summarizeOutcomes(outcomes []domain.Outcome) (healthy, interrupted, failed int) {
+	for _, o := range outcomes {
 		switch {
-		case a.LastSuccess:
+		case o.LastSuccess:
 			healthy++
-		case a.Cause == logging.CauseCancelled:
+		case o.Cause == domain.CauseCancelled:
 			interrupted++
 		default:
 			failed++

@@ -1,5 +1,3 @@
-// internal/health/health_test.go
-
 package health
 
 import (
@@ -8,35 +6,34 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
-	"github.com/flarexes/gitback/internal/logging"
-	"github.com/flarexes/gitback/internal/runtime"
-	"github.com/flarexes/gitback/internal/state"
+	"github.com/flarexes/gitback/internal/domain"
+	"github.com/flarexes/gitback/internal/store"
 )
 
-// TestPopulateAssets_cancelledCause_notCountedAsFailed is a regression
+// TestPopulateSyncStatus_cancelledCause_notCountedAsFailed is a regression
 // test for a real incident: Ctrl+C during sync left several repos with
 // LastSuccess=false, and health.Generate reported an alarming
 // "warning" status even though nothing was actually broken — those
 // repos just needed a normal re-sync.
-func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
+func TestPopulateSyncStatus_cancelledCause_notCountedAsFailed(t *testing.T) {
 
-	layout := runtime.NewWithRoot(t.TempDir())
-	cfg := config.Default(layout)
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
 
-	if err := os.MkdirAll(layout.StateDir, 0700); err != nil {
+	if err := os.MkdirAll(paths.StateDir, 0700); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 
 	now := time.Now()
 
-	if err := state.SaveMirrors(
-		layout.MirrorsStateFile,
+	if err := store.SaveMirrors(
+		paths.MirrorsStateFile,
 		now, now,
-		[]state.Asset{
-			{Name: "owner/genuinely-broken", LastSuccess: false, Error: "authentication failed"},
-			{Name: "owner/interrupted-one", LastSuccess: false, Cause: logging.CauseCancelled, Error: "context canceled"},
-			{Name: "owner/interrupted-two", LastSuccess: false, Cause: logging.CauseCancelled, Error: "context canceled"},
-			{Name: "owner/healthy", LastSuccess: true},
+		[]domain.Outcome{
+			{Key: "owner/genuinely-broken", LastSuccess: false, Error: "authentication failed"},
+			{Key: "owner/interrupted-one", LastSuccess: false, Cause: domain.CauseCancelled, Error: "context canceled"},
+			{Key: "owner/interrupted-two", LastSuccess: false, Cause: domain.CauseCancelled, Error: "context canceled"},
+			{Key: "owner/healthy", LastSuccess: true},
 		},
 		nil,
 	); err != nil {
@@ -44,7 +41,7 @@ func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
 	}
 
 	report := &HealthReport{}
-	populateAssets(&cfg, layout, report)
+	populateSyncStatus(&cfg, paths, report)
 
 	if report.Repositories.Failed != 1 {
 		t.Errorf("Failed = %d, want 1 (only the genuine failure)", report.Repositories.Failed)
@@ -62,10 +59,10 @@ func TestPopulateAssets_cancelledCause_notCountedAsFailed(t *testing.T) {
 // should.
 func TestUpdateStatus_onlyInterrupted_staysHealthy(t *testing.T) {
 
-	cfg := config.Default(runtime.NewWithRoot(t.TempDir()))
+	cfg := config.Default(store.NewWithRoot(t.TempDir()))
 
 	report := &HealthReport{
-		Repositories: AssetHealth{Total: 2, Interrupted: 2},
+		Repositories: KindHealth{Total: 2, Interrupted: 2},
 	}
 
 	updateStatus(&cfg, report)
