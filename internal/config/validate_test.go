@@ -26,6 +26,15 @@ func TestValidate_storagePaths(t *testing.T) {
 			wantIssue: "sync.git_timeout_minutes must be >= 0",
 		},
 		{
+			name:      "negative max age",
+			mutate:    func(c *Config) { c.Health.MaxAgeHours = -1 },
+			wantIssue: "health.max_age_hours must be >= 0",
+		},
+		{
+			name:   "max age zero turns the check off",
+			mutate: func(c *Config) { c.Health.MaxAgeHours = 0 },
+		},
+		{
 			name:      "relative mirror_root",
 			mutate:    func(c *Config) { c.Storage.MirrorRoot = "mirrors" },
 			wantIssue: "storage.mirror_root must be an absolute path",

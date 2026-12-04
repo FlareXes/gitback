@@ -45,3 +45,20 @@ func TestHumanDate(t *testing.T) {
 		t.Errorf("HumanDate = %q, want %q", got, want)
 	}
 }
+
+func TestParseFileStamp_roundTrips(t *testing.T) {
+
+	at := time.Date(2026, 9, 28, 5, 56, 16, 0, time.UTC)
+
+	got, err := ParseFileStamp(FileStamp(at))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Equal(at) {
+		t.Errorf("ParseFileStamp(FileStamp(t)) = %v, want %v", got, at)
+	}
+
+	if _, err := ParseFileStamp("not-a-stamp"); err == nil {
+		t.Error("ParseFileStamp accepted text that is not a stamp")
+	}
+}

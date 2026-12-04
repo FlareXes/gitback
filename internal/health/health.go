@@ -16,10 +16,17 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
+// Generate builds the health report as of now.
 func Generate(cfg *config.Config, paths store.Paths) (*HealthReport, error) {
+	return generate(cfg, paths, time.Now())
+}
+
+// generate is Generate with the clock passed in, so tests can say what time
+// it is instead of racing the real one.
+func generate(cfg *config.Config, paths store.Paths, now time.Time) (*HealthReport, error) {
 
 	report := &HealthReport{
-		GeneratedAt: domain.Wall(time.Now()),
+		GeneratedAt: domain.Wall(now),
 
 		// Optimistic default. updateStatus function downgrades this based on
 		// what the populate* functions below find.
@@ -40,6 +47,7 @@ func Generate(cfg *config.Config, paths store.Paths) (*HealthReport, error) {
 	populateOrphans(cfg, paths, report)
 	populateSnapshots(cfg, report)
 	populateDisk(cfg, report)
+	populateFreshness(cfg, report, now)
 
 	populateWarnings(cfg, report)
 	populateRecommendations(cfg, paths, report)
@@ -183,7 +191,7 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 		return
 	}
 
-	var snapshots []string
+	var snapshots, completeSnapshots []string
 	var totalSize int64
 
 	for _, entry := range entries {
@@ -209,6 +217,12 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 		report.Snapshots.Count++
 		totalSize += info.Size()
 		snapshots = append(snapshots, name)
+
+		// "<stamp>.partial.tar.zst" is a snapshot made while some mirrors
+		// were failing. It is kept, but it never makes the backup current.
+		if !strings.HasSuffix(name, ".partial.tar.zst") {
+			completeSnapshots = append(completeSnapshots, name)
+		}
 	}
 
 	if len(snapshots) == 0 {
@@ -221,6 +235,103 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 	// sort is equivalent to a chronological sort.
 	sort.Strings(snapshots)
 	report.Snapshots.Latest = snapshots[len(snapshots)-1]
+
+	if len(completeSnapshots) > 0 {
+		sort.Strings(completeSnapshots)
+		report.Snapshots.LatestComplete = completeSnapshots[len(completeSnapshots)-1]
+	}
+}
+
+// populateFreshness notices a backup that has stopped happening. Every
+// other check looks at what the last run did; none of them can see that a
+// scheduler stopped calling gitback weeks ago, because nothing runs and so
+// nothing fails. Comparing the last sync and the newest complete snapshot
+// with the clock is the only way to see it.
+//
+// health.max_age_hours = 0 turns this off. Snapshots are judged by the
+// UTC stamp in the file name rather than the file's modification time,
+// because copying or restoring a file changes its mtime and not its name.
+func populateFreshness(cfg *config.Config, report *HealthReport, now time.Time) {
+
+	if cfg.Health.MaxAgeHours <= 0 {
+		return
+	}
+
+	limit := time.Duration(cfg.Health.MaxAgeHours) * time.Hour
+
+	// Sync. With no recorded time there is nothing to age; the "no mirrors"
+	// check already reports that case.
+	if report.Sync.CompletedAt != "" {
+
+		finished, err := time.Parse(time.RFC3339, report.Sync.CompletedAt)
+
+		switch {
+		case err != nil:
+			report.Warnings = append(
+				report.Warnings,
+				fmt.Sprintf("could not read the time of the last sync: %v", err),
+			)
+
+		case now.Sub(finished) > limit:
+			report.Sync.Stale = true
+			report.Warnings = append(
+				report.Warnings,
+				fmt.Sprintf("last sync finished %s ago (limit %s)", formatAge(now.Sub(finished)), formatAge(limit)),
+			)
+			report.Recommendations = append(
+				report.Recommendations,
+				"run `gitback sync`, and check that whatever schedules gitback is still running",
+			)
+		}
+	}
+
+	// Snapshots. None at all is covered by "consider creating a snapshot".
+	if report.Snapshots.Count == 0 {
+		return
+	}
+
+	if report.Snapshots.LatestComplete == "" {
+		report.Snapshots.Stale = true
+		report.Warnings = append(report.Warnings, "no complete snapshot exists, only partial ones")
+		report.Recommendations = append(
+			report.Recommendations,
+			"fix the failing mirrors and run `gitback snapshot`",
+		)
+		return
+	}
+
+	stamp := strings.TrimSuffix(report.Snapshots.LatestComplete, ".tar.zst")
+
+	taken, err := domain.ParseFileStamp(stamp)
+	if err != nil {
+		// A *.tar.zst somebody else put there. Not ours to judge.
+		return
+	}
+
+	if now.Sub(taken) > limit {
+		report.Snapshots.Stale = true
+		report.Warnings = append(
+			report.Warnings,
+			fmt.Sprintf("newest complete snapshot is %s old (limit %s)", formatAge(now.Sub(taken)), formatAge(limit)),
+		)
+		report.Recommendations = append(
+			report.Recommendations,
+			"run `gitback snapshot`, or `gitback run` to sync and snapshot together",
+		)
+	}
+}
+
+// formatAge writes a duration the way a person would say it: hours up to
+// two days, whole days after that.
+func formatAge(d time.Duration) string {
+
+	hours := int(d.Hours())
+
+	if hours < 48 {
+		return fmt.Sprintf("%dh", hours)
+	}
+
+	return fmt.Sprintf("%d days", hours/24)
 }
 
 // populateDisk reports free/total space for every distinct filesystem
@@ -429,7 +540,7 @@ func updateStatus(cfg *config.Config, report *HealthReport) {
 
 	report.Status = "healthy"
 
-	if hasNoMirrors(report) {
+	if hasNoMirrors(report) || report.Sync.Stale || report.Snapshots.Stale {
 		report.Status = "warning"
 	}
 

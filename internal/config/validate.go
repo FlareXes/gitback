@@ -57,6 +57,13 @@ func (c *Config) Validate() error {
 		)
 	}
 
+	if c.Health.MaxAgeHours < 0 {
+		issues = append(
+			issues,
+			"health.max_age_hours must be >= 0 (0 turns the check off)",
+		)
+	}
+
 	if len(issues) == 0 {
 		return nil
 	}

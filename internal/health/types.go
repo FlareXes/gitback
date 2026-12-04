@@ -65,6 +65,15 @@ type SnapshotHealth struct {
 	Count  uint64 `json:"count"`
 	Size   int64  `json:"size"`
 	Latest string `json:"latest,omitempty"`
+
+	// LatestComplete is the newest snapshot that is not partial. Freshness
+	// is judged on this one: a partial snapshot is missing mirrors, so it
+	// does not make the backup current.
+	LatestComplete string `json:"latest_complete,omitempty"`
+
+	// Stale is set when LatestComplete is older than health.max_age_hours,
+	// or when snapshots exist but none is complete.
+	Stale bool `json:"stale,omitempty"`
 }
 
 type DiskHealth struct {
@@ -78,6 +87,10 @@ type DiskHealth struct {
 type SyncHealth struct {
 	StartedAt   string `json:"started_at,omitempty"`
 	CompletedAt string `json:"completed_at,omitempty"`
+
+	// Stale is set when the last sync finished longer ago than
+	// health.max_age_hours.
+	Stale bool `json:"stale,omitempty"`
 }
 
 type RetentionHealth struct {

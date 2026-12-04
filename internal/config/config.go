@@ -53,6 +53,10 @@ type SyncConfig struct {
 
 type HealthConfig struct {
 	MinimumFreeDiskPercent uint8 `mapstructure:"minimum_free_disk_percent"`
+
+	// MaxAgeHours is how old the last sync and the newest complete snapshot
+	// may be before `gitback health` warns. 0 turns the check off.
+	MaxAgeHours int `mapstructure:"max_age_hours"`
 }
 
 type LoggingConfig struct {
@@ -91,6 +95,7 @@ func Default(paths store.Paths) Config {
 		},
 		Health: HealthConfig{
 			MinimumFreeDiskPercent: 20,
+			MaxAgeHours:            48,
 		},
 		Logging: LoggingConfig{
 			RetentionDays: 30,
@@ -121,6 +126,7 @@ prune = %t
 
 [health]
 minimum_free_disk_percent = %d
+max_age_hours = %d
 
 [logging]
 retention_days = %d
@@ -135,6 +141,7 @@ min_keep = %d
 		cfg.Sync.GitTimeoutMinutes,
 		cfg.Sync.Prune,
 		cfg.Health.MinimumFreeDiskPercent,
+		cfg.Health.MaxAgeHours,
 		cfg.Logging.RetentionDays,
 		cfg.Logging.MinKeep,
 	)

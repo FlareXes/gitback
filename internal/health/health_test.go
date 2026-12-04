@@ -2,6 +2,7 @@ package health
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -146,4 +147,107 @@ func containsText(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// freshnessFixture lays out a machine whose last sync finished at syncedAt
+// and whose snapshot directory holds the given files, then returns the
+// report for the moment `now`.
+func freshnessFixture(t *testing.T, maxAgeHours int, now, syncedAt time.Time, snapshotFiles ...string) *HealthReport {
+	t.Helper()
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	cfg.Health.MinimumFreeDiskPercent = 0 // independent of the test machine's disk
+	cfg.Health.MaxAgeHours = maxAgeHours
+
+	for _, dir := range []string{paths.StateDir, cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := store.SaveMirrors(paths.MirrorsStateFile, syncedAt, syncedAt,
+		[]domain.Outcome{{Key: "owner/repo", LastSuccess: true}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range snapshotFiles {
+		if err := os.WriteFile(filepath.Join(cfg.Snapshot.OutputDirectory, name), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report, err := generate(&cfg, paths, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func TestFreshness(t *testing.T) {
+
+	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	hoursAgo := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
+	snap := func(h int) string { return domain.FileStamp(hoursAgo(h)) + ".tar.zst" }
+	partial := func(h int) string { return domain.FileStamp(hoursAgo(h)) + ".partial.tar.zst" }
+
+	t.Run("recent sync and snapshot are healthy", func(t *testing.T) {
+		r := freshnessFixture(t, 48, now, hoursAgo(5), snap(6))
+		if r.Status != "healthy" || r.Sync.Stale || r.Snapshots.Stale {
+			t.Errorf("status = %q, sync stale = %v, snapshot stale = %v; want healthy and fresh",
+				r.Status, r.Sync.Stale, r.Snapshots.Stale)
+		}
+	})
+
+	t.Run("old sync warns", func(t *testing.T) {
+		r := freshnessFixture(t, 48, now, hoursAgo(24*5), snap(6))
+		if r.Status != "warning" || !r.Sync.Stale {
+			t.Errorf("status = %q, sync stale = %v; want warning and stale", r.Status, r.Sync.Stale)
+		}
+		if !containsText(r.Warnings, "last sync finished 5 days ago") {
+			t.Errorf("warnings = %v", r.Warnings)
+		}
+	})
+
+	t.Run("old snapshot warns even though the sync is fresh", func(t *testing.T) {
+		r := freshnessFixture(t, 48, now, hoursAgo(1), snap(24*10), snap(24*9))
+		if r.Status != "warning" || !r.Snapshots.Stale || r.Sync.Stale {
+			t.Errorf("status = %q, snapshot stale = %v, sync stale = %v", r.Status, r.Snapshots.Stale, r.Sync.Stale)
+		}
+		if r.Snapshots.LatestComplete != snap(24*9) {
+			t.Errorf("LatestComplete = %q, want %q", r.Snapshots.LatestComplete, snap(24*9))
+		}
+	})
+
+	t.Run("a recent partial snapshot does not make the backup current", func(t *testing.T) {
+		r := freshnessFixture(t, 48, now, hoursAgo(1), snap(24*10), partial(2))
+		if !r.Snapshots.Stale {
+			t.Error("a partial snapshot hid a stale complete one")
+		}
+		if r.Snapshots.Latest != partial(2) {
+			t.Errorf("Latest = %q, want the partial one", r.Snapshots.Latest)
+		}
+	})
+
+	t.Run("only partial snapshots warns", func(t *testing.T) {
+		r := freshnessFixture(t, 48, now, hoursAgo(1), partial(2))
+		if !r.Snapshots.Stale || !containsText(r.Warnings, "no complete snapshot") {
+			t.Errorf("stale = %v, warnings = %v", r.Snapshots.Stale, r.Warnings)
+		}
+	})
+
+	t.Run("max_age_hours = 0 turns it off", func(t *testing.T) {
+		r := freshnessFixture(t, 0, now, hoursAgo(24*400), snap(24*400))
+		if r.Status != "healthy" || r.Sync.Stale || r.Snapshots.Stale {
+			t.Errorf("status = %q with the check off", r.Status)
+		}
+	})
+
+	t.Run("a tar.zst that is not ours is not judged", func(t *testing.T) {
+		r := freshnessFixture(t, 48, now, hoursAgo(1), "my-own-copy.tar.zst")
+		if r.Snapshots.Stale {
+			t.Error("a file whose name is not a snapshot stamp was called stale")
+		}
+	})
 }

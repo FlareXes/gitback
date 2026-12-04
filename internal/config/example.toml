@@ -129,6 +129,18 @@ prune = false
 # — it does not stop a sync from running. Valid range: 0-100.
 minimum_free_disk_percent = 20
 
+# `gitback health` warns when the last sync, or the newest complete
+# snapshot, is older than this many hours. This is what notices a
+# scheduled run that has quietly stopped working: nothing fails, nothing
+# is logged, the backups just stop getting newer.
+#
+# Pick a little more than your schedule: 48 suits a daily run, with a day
+# of slack. The same limit applies to syncs and snapshots, so if you
+# snapshot much less often than you sync, raise it or set 0.
+#
+# 0 turns the check off. Default: 48.
+max_age_hours = 48
+
 
 [logging]
 

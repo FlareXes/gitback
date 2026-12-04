@@ -86,6 +86,9 @@ retention = 0              # 0 = keep every snapshot, N = keep the N newest
 workers = 3                # parallel clone/update jobs
 prune = false              # true = also delete branches and tags deleted on GitHub
 git_timeout_minutes = 0    # kill a git command after this long; 0 = no limit
+
+[health]
+max_age_hours = 48         # `health` warns if the last sync or snapshot is older; 0 = off
 ```
 
 An unrecognised setting is an error, so a typo can never be silently ignored.
