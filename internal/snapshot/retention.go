@@ -118,7 +118,18 @@ func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 
 	toDelete := planRetention(snapshots, snapshotRetentionCount)
 
+	// Nothing to delete is still an answer. Without this event a log shows
+	// retention_started and then nothing, which reads like a cleanup that
+	// hung or died.
 	if len(toDelete) == 0 {
+		logger.Emit(
+			logging.Events.Snapshot.RetentionCompleted,
+			logging.WithDetails(map[string]any{
+				"retention":         snapshotRetentionCount,
+				"snapshots_kept":    len(snapshots),
+				"deleted_snapshots": []string{},
+			}),
+		)
 		return nil
 	}
 

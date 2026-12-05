@@ -1,9 +1,16 @@
 package snapshot
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
+
+	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/store"
 )
 
 func TestPlanRetention(t *testing.T) {
@@ -73,5 +80,48 @@ func TestArchiveName(t *testing.T) {
 	}
 	if !isPartial(archiveName("x", true)) || isPartial(archiveName("x", false)) {
 		t.Error("isPartial disagrees with archiveName")
+	}
+}
+
+// Retention with nothing to delete must still say it finished, or the log
+// shows retention_started with no ending.
+func TestApplyRetention_logsCompletionWhenNothingIsDeleted(t *testing.T) {
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	cfg.Snapshot.Retention = 5
+
+	for _, dir := range []string{paths.LogDir, cfg.Snapshot.OutputDirectory} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name := "2026-12-05T15-07-07Z.tar.zst"
+	if err := os.WriteFile(filepath.Join(cfg.Snapshot.OutputDirectory, name), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	logger, err := logging.New(paths.LogDir, paths.Home, 1, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyRetention(&cfg, logger); err != nil {
+		t.Fatal(err)
+	}
+	logger.Close()
+
+	files, _ := filepath.Glob(filepath.Join(paths.LogDir, "*"))
+	var text strings.Builder
+	for _, f := range files {
+		if data, err := os.ReadFile(f); err == nil {
+			text.Write(data)
+		}
+	}
+
+	if !strings.Contains(text.String(), `"event":"snapshot.retention_completed"`) {
+		t.Errorf("no retention_completed after a retention pass that deleted nothing:\n%s", text.String())
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Snapshot.OutputDirectory, name)); err != nil {
+		t.Error("the only snapshot was deleted")
 	}
 }
