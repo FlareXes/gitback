@@ -42,6 +42,10 @@ type Engine struct {
 	// Nil discards them.
 	progress domain.Progress
 
+	// syncRepo brings one mirror up to date. It is syncMirror, and a field
+	// only so tests can stand in for the git work and watch the pool.
+	syncRepo SyncFunc
+
 	// fsck is the record of when each mirror last passed `git fsck`. See
 	// fsckLedger. Never nil.
 	fsck *fsckLedger
@@ -55,7 +59,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 
 	token, _ := config.ReadToken(paths, logger)
 
-	return &Engine{
+	e := &Engine{
 		cfg:    cfg,
 		paths:  paths,
 		logger: logger,
@@ -68,6 +72,10 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 		progress:  progress,
 		fsck:      newFsckLedger(),
 	}
+
+	e.syncRepo = e.syncMirror
+
+	return e
 }
 
 func (e *Engine) Sync(parent context.Context) error {
@@ -87,24 +95,14 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	syncStartedAt := time.Now()
 
-	// Sync repositories
-	repositories, err := e.syncKind(ctx, domain.KindRepository)
-
+	// Decide what to sync first. Any problem with the inventories ends the
+	// run here, before it has done anything or touched mirrors.json.
+	repos, err := e.loadJobs()
 	if err != nil {
 		return err
 	}
 
-	// Sync Gists
-	var gists []domain.Outcome
-
-	// Skip the gist phase entirely if repos were already interrupted —
-	// starting a new phase after cancellation just repeats the burst.
-	if e.cfg.GitHub.BackupGists && ctx.Err() == nil {
-		gists, err = e.syncKind(ctx, domain.KindGist)
-		if err != nil {
-			return err
-		}
-	}
+	repositories, gists := e.syncAll(ctx, repos)
 
 	reportSyncSummary(e.progress, "Repositories", repositories)
 

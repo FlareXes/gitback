@@ -73,7 +73,10 @@ func (e *Engine) worker(
 			e.abort(err)
 		}
 
-		results <- buildOutcome(repo.Key(), err)
+		outcome := buildOutcome(repo.Key(), err)
+		outcome.Kind = repo.Kind
+
+		results <- outcome
 	}
 }
 

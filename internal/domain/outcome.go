@@ -49,6 +49,12 @@ type Outcome struct {
 
 	Cause Cause  `json:"cause,omitempty"`
 	Error string `json:"error,omitempty"`
+
+	// Kind says whether this was a repository or a gist. It lets one pool
+	// of workers sync both and the results be sorted afterwards. It is not
+	// saved: mirrors.json already keeps repositories and gists in separate
+	// lists, and its shape does not change.
+	Kind Kind `json:"-"`
 }
 
 // PartialError says an operation ran to the end but not everything in it
