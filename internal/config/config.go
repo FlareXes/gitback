@@ -54,6 +54,12 @@ type SyncConfig struct {
 	// this is set to.
 	GitTimeoutMinutes int `mapstructure:"git_timeout_minutes"`
 
+	// FsckIntervalDays is how long a passed `git fsck` stays valid. Zero, the
+	// default, checks every mirror on every sync. A positive value checks a
+	// mirror only when its last passed check is older than that, which
+	// saves a full read of every repository on every run.
+	FsckIntervalDays int `mapstructure:"fsck_interval_days"`
+
 	// Prune makes a mirror follow upstream deletions: a branch or tag deleted
 	// on GitHub is deleted from the mirror too. Off by default, because a
 	// backup that silently loses what you deleted (or what an attacker
@@ -98,10 +104,13 @@ func Default(paths store.Paths) Config {
 			Retention:       0,
 		},
 		Sync: SyncConfig{
-			Workers:       3,
-			RetryAttempts: 3,
+			Workers:          3,
+			RetryAttempts:    3,
+			FsckIntervalDays: 0,
 
 			GitTimeoutMinutes: 0,
+
+			Prune: false,
 		},
 		Health: HealthConfig{
 			MinimumFreeDiskPercent: 20,
@@ -133,6 +142,7 @@ retention = %d
 workers = %d
 retry_attempts = %d
 git_timeout_minutes = %d
+fsck_interval_days = %d
 prune = %t
 
 [health]
@@ -151,6 +161,7 @@ min_keep = %d
 		cfg.Sync.Workers,
 		cfg.Sync.RetryAttempts,
 		cfg.Sync.GitTimeoutMinutes,
+		cfg.Sync.FsckIntervalDays,
 		cfg.Sync.Prune,
 		cfg.Health.MinimumFreeDiskPercent,
 		cfg.Health.MaxAgeHours,

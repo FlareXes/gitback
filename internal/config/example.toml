@@ -131,6 +131,26 @@ retry_attempts = 3
 # Default: 0.
 git_timeout_minutes = 0
 
+# How often to run an integrity check (`git fsck`) on each existing mirror.
+# Before updating a mirror, GitBack checks that it is not corrupt, and
+# quarantines and re-clones it if it is. That check reads every object in
+# the repository: seconds for a small one, a long time for a very large
+# one, and it repeats on every sync.
+#
+#   0   check every mirror on every sync (the safest).
+#   N   check a mirror only when it last passed more than N days ago.
+#       Mirrors never checked, or whose last update failed, are checked on
+#       the next sync whatever N is.
+#
+# A larger N means corruption can go unnoticed for up to N days, though a
+# damaged mirror usually shows itself by failing to update, which brings
+# the check forward. Each check's duration is in the log as `duration_ms`
+# on mirror.fsck_completed, so you can see what it costs before choosing.
+# Must be >= 0.
+#
+# Default: 0.
+fsck_interval_days = 0
+
 # Whether a mirror follows upstream deletions. When true, a branch or tag
 # deleted on GitHub is also deleted from the mirror, so the mirror is an exact
 # copy of GitHub as it is now. When false, deleted branches and tags are kept,

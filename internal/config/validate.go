@@ -58,6 +58,13 @@ func (c *Config) Validate() error {
 		)
 	}
 
+	if c.Sync.FsckIntervalDays < 0 {
+		issues = append(
+			issues,
+			"sync.fsck_interval_days must be >= 0 (0 means check on every sync)",
+		)
+	}
+
 	issues = append(issues, c.affiliationIssues()...)
 
 	if c.Health.MaxAgeHours < 0 {

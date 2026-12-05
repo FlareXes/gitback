@@ -144,6 +144,10 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 		return fmt.Errorf("activate cloned mirror: %w", err)
 	}
 
+	// This is a different directory from the one any earlier check looked
+	// at, so an old "passed" record no longer describes it.
+	e.fsck.forget(repo.Key())
+
 	e.logger.Emit(
 		logging.Events.Mirror.CloneCompleted,
 		logging.WithRepo(repo),
@@ -236,7 +240,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 	}
 
 	// Validate the existing mirror before attempting to update it.
-	if err := e.validateMirror(ctx, repo); err != nil {
+	if err := e.verifyMirror(ctx, repo); err != nil {
 
 		// Corrupt mirrors cannot be updated; return error for retry logic.
 		if errors.Is(err, ErrMirrorCorrupt) {
@@ -293,7 +297,16 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 	}
 
 	// Update the existing mirror.
-	return e.updateMirror(ctx, repo)
+	err := e.updateMirror(ctx, repo)
+
+	// A mirror whose update failed is the one worth looking at, so make it
+	// due for a check at the next sync even if it passed one recently. An
+	// interruption says nothing about the mirror, so that does not count.
+	if err != nil && !domain.IsCancelled(err) {
+		e.fsck.forget(repo.Key())
+	}
+
+	return err
 }
 
 // syncMirror brings the mirror of repo up to date, then clears any

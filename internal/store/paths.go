@@ -34,6 +34,9 @@ type Paths struct {
 	TempDir   string
 
 	MirrorsStateFile string
+
+	// FsckStateFile records when each mirror last passed `git fsck`.
+	FsckStateFile string
 }
 
 // Inventory is the file listing the repos of one kind that `gitback
@@ -107,6 +110,7 @@ func NewWithHome(dir string, def Paths) (Paths, error) {
 		TempDir:   filepath.Join(stateDir, "tmp"),
 
 		MirrorsStateFile: filepath.Join(stateDir, "mirrors.json"),
+		FsckStateFile:    filepath.Join(stateDir, "fsck.json"),
 	}, nil
 }
 
@@ -174,6 +178,7 @@ func newFromEnv(home string, getenv func(string) string) Paths {
 		TempDir:   filepath.Join(stateDir, "tmp"),
 
 		MirrorsStateFile: filepath.Join(stateDir, "mirrors.json"),
+		FsckStateFile:    filepath.Join(stateDir, "fsck.json"),
 	}
 }
 

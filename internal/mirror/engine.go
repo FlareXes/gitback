@@ -42,6 +42,10 @@ type Engine struct {
 	// Nil discards them.
 	progress domain.Progress
 
+	// fsck is the record of when each mirror last passed `git fsck`. See
+	// fsckLedger. Never nil.
+	fsck *fsckLedger
+
 	// abort stops the whole run with a cause. Set by Sync; nil when a
 	// worker is exercised directly in a test.
 	abort context.CancelCauseFunc
@@ -62,6 +66,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 		retryWait: 5 * time.Second,
 		now:       time.Now,
 		progress:  progress,
+		fsck:      newFsckLedger(),
 	}
 }
 
@@ -74,6 +79,11 @@ func (e *Engine) Sync(parent context.Context) error {
 	ctx, abort := context.WithCancelCause(parent)
 	defer abort(nil)
 	e.abort = abort
+
+	// Read the record of past integrity checks now and write it back on
+	// every way out, so an interrupted run keeps the checks it finished.
+	e.loadFsckLedger()
+	defer e.saveFsckLedger()
 
 	syncStartedAt := time.Now()
 

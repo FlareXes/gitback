@@ -62,6 +62,15 @@ type MirrorEvents struct {
 	FsckStarted   EventDef
 	FsckCompleted EventDef
 	FsckFailed    EventDef
+
+	// FsckSkipped: the mirror passed a check recently enough that
+	// sync.fsck_interval_days says to leave it alone this time.
+	FsckSkipped EventDef
+
+	// The record of past checks (fsck.json) could not be read or written.
+	// Either way the effect is only that more mirrors get checked.
+	FsckStateLoadFailed EventDef
+	FsckStateSaveFailed EventDef
 	// FsckUnverified: fsck could not give a verdict (git missing, killed,
 	// permissions). The mirror is NOT judged corrupt and is left alone.
 	FsckUnverified EventDef
@@ -325,6 +334,26 @@ var Events = EventCatalog{
 			Code:      "fsck_completed",
 			Level:     Info,
 			Message:   "Mirror integrity check passed",
+		},
+		FsckSkipped: EventDef{
+			Component: ComponentMirror,
+			Code:      "fsck_skipped",
+			Level:     Info,
+			Message:   "Mirror integrity check skipped, passed recently",
+		},
+		FsckStateLoadFailed: EventDef{
+			Component:   ComponentMirror,
+			Code:        "fsck_state_load_failed",
+			Level:       Warn,
+			Message:     "Record of past integrity checks could not be read",
+			Remediation: "Every mirror will be checked this run. If the file keeps failing, delete fsck.json from the state directory; it is rebuilt automatically.",
+		},
+		FsckStateSaveFailed: EventDef{
+			Component:   ComponentMirror,
+			Code:        "fsck_state_save_failed",
+			Level:       Warn,
+			Message:     "Record of past integrity checks could not be written",
+			Remediation: "Mirrors will be checked again next run. Check free space and permissions in the state directory.",
 		},
 		FsckFailed: EventDef{
 			Component:   ComponentMirror,
