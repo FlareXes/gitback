@@ -34,6 +34,7 @@ const (
 	ComponentMirror       = "mirror"
 	ComponentSync         = "sync"
 	ComponentSnapshot     = "snapshot"
+	ComponentRun          = "run"
 	ComponentLock         = "lock"
 	ComponentHealth       = "health"
 	ComponentFilesystem   = "filesystem"

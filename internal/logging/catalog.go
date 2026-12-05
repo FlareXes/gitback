@@ -138,6 +138,13 @@ type SnapshotEvents struct {
 	CollisionDetected EventDef
 }
 
+// RunEvents describe one invocation of a command as a whole.
+type RunEvents struct {
+	// Started is the first entry of an invocation. It records which
+	// command ran and which build ran it, which no other entry does.
+	Started EventDef
+}
+
 type LockEvents struct {
 	Acquired EventDef
 	Released EventDef
@@ -172,6 +179,7 @@ type EventCatalog struct {
 	Mirror       MirrorEvents
 	Sync         SyncEvents
 	Snapshot     SnapshotEvents
+	Run          RunEvents
 	Lock         LockEvents
 	Health       HealthEvents
 	Doctor       DoctorEvents
@@ -646,6 +654,15 @@ var Events = EventCatalog{
 			Level:       Error,
 			Message:     "Snapshot output path already exists",
 			Remediation: "Remove or move aside the conflicting file, or retry after the current minute has passed.",
+		},
+	},
+
+	Run: RunEvents{
+		Started: EventDef{
+			Component: ComponentRun,
+			Code:      "started",
+			Level:     Info,
+			Message:   "Command started",
 		},
 	},
 
