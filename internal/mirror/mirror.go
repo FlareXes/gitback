@@ -2,9 +2,12 @@ package mirror
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -189,6 +192,8 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 	defer os.Remove(askPass)
 
+	before := e.refsFingerprint(ctx, target)
+
 	_, err = e.runGit(
 		ctx,
 		repo,
@@ -217,13 +222,56 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 		return err
 	}
 
+	// "Unchanged" is a claim, so it needs both fingerprints and them being
+	// equal. If either could not be taken, say "updated": a count that
+	// overstates activity is better than one that hides a change.
+	after := e.refsFingerprint(ctx, target)
+	changed := before == "" || after == "" || before != after
+
+	if changed {
+		e.stats.updated.Add(1)
+	} else {
+		e.stats.unchanged.Add(1)
+	}
+
 	e.logger.Emit(
 		logging.Events.Mirror.UpdateCompleted,
 		logging.WithRepo(repo),
 		logging.WithDuration(time.Since(start)),
+		logging.WithDetails(map[string]any{"changed": changed}),
 	)
 
 	return nil
+}
+
+// refsFingerprint summarises every ref (branch, tag, ...) of the mirror at
+// target and the commit each points at. Two equal fingerprints mean the
+// update brought nothing new, which is how a sync tells "updated" from
+// "unchanged". It returns "" if git could not list the refs.
+//
+// It reads local data only, so it is cheap next to the network update it
+// brackets.
+func (e *Engine) refsFingerprint(ctx context.Context, target string) string {
+
+	ctx, cancel := e.withGitTimeout(ctx)
+	defer cancel()
+
+	cmd := exec.CommandContext(
+		ctx,
+		"git",
+		append(append([]string{}, gitSafetyArgs...), "-C", target, "for-each-ref", "--format=%(objectname) %(refname)")...,
+	)
+	cmd.Env = e.isolatedGitEnv()
+	cmd.WaitDelay = gitWaitDelay
+
+	output, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+
+	sum := sha256.Sum256(output)
+
+	return hex.EncodeToString(sum[:])
 }
 
 // refreshMirror brings the live mirror of repo up to date: it clones a
@@ -236,7 +284,11 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 
 	// Clone if the mirror doesn't exist.
 	if _, err := os.Stat(target); os.IsNotExist(err) {
-		return e.cloneMirror(ctx, repo)
+		err := e.cloneMirror(ctx, repo)
+		if err == nil {
+			e.stats.cloned.Add(1)
+		}
+		return err
 	}
 
 	// Validate the existing mirror before attempting to update it.
@@ -289,6 +341,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 			}
 
 			e.logger.Emit(logging.Events.Mirror.RecoverySucceeded, logging.WithRepo(repo))
+			e.stats.recovered.Add(1)
 
 			return nil
 		}

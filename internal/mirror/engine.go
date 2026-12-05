@@ -42,6 +42,9 @@ type Engine struct {
 	// Nil discards them.
 	progress domain.Progress
 
+	// stats counts what this run did to the mirrors that succeeded.
+	stats syncStats
+
 	// syncRepo brings one mirror up to date. It is syncMirror, and a field
 	// only so tests can stand in for the git work and watch the pool.
 	syncRepo SyncFunc
@@ -93,6 +96,8 @@ func (e *Engine) Sync(parent context.Context) error {
 	e.loadFsckLedger()
 	defer e.saveFsckLedger()
 
+	e.stats.reset()
+
 	syncStartedAt := time.Now()
 
 	// Decide what to sync first. Any problem with the inventories ends the
@@ -109,6 +114,9 @@ func (e *Engine) Sync(parent context.Context) error {
 	if e.cfg.GitHub.BackupGists {
 		reportSyncSummary(e.progress, "Gists", gists)
 	}
+
+	e.progress.Line("")
+	e.progress.Linef("Changes: %s", e.stats.describe())
 
 	syncCompletedAt := time.Now()
 
@@ -183,6 +191,11 @@ func (e *Engine) logSyncSummary(
 			"gists_healthy":     gistHealthy,
 			"gists_interrupted": gistInterrupted,
 			"gists_failed":      gistFailed,
+
+			"mirrors_cloned":    e.stats.cloned.Load(),
+			"mirrors_updated":   e.stats.updated.Load(),
+			"mirrors_unchanged": e.stats.unchanged.Load(),
+			"mirrors_recovered": e.stats.recovered.Load(),
 		}),
 	)
 }
