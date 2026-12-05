@@ -67,10 +67,29 @@ func (c *Config) Validate() error {
 
 	issues = append(issues, c.affiliationIssues()...)
 
-	if c.Health.MaxAgeHours < 0 {
+	if c.Snapshot.KeepLast < 0 {
+		issues = append(issues, "snapshot.keep_last must be >= 0 (0 keeps every snapshot)")
+	}
+
+	if c.Logging.DeleteAfterDays < 0 {
+		issues = append(issues, "logging.delete_after_days must be >= 0 (0 keeps every log file)")
+	}
+
+	if c.Logging.KeepNewestFiles < 0 {
+		issues = append(issues, "logging.keep_newest_files must be >= 0 (0 means no minimum)")
+	}
+
+	if c.Health.MaxSyncAgeHours < 0 {
 		issues = append(
 			issues,
-			"health.max_age_hours must be >= 0 (0 turns the check off)",
+			"health.max_sync_age_hours must be >= 0 (0 turns the check off)",
+		)
+	}
+
+	if c.Health.MaxSnapshotAgeHours < 0 {
+		issues = append(
+			issues,
+			"health.max_snapshot_age_hours must be >= 0 (0 turns the check off)",
 		)
 	}
 

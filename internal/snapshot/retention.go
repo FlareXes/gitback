@@ -84,7 +84,7 @@ func planRetention(names []string, keep int) []string {
 func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 
 	snapshotDir := cfg.Snapshot.OutputDirectory
-	snapshotRetentionCount := cfg.Snapshot.Retention
+	snapshotRetentionCount := cfg.Snapshot.KeepLast
 
 	if snapshotRetentionCount <= 0 {
 		logger.Emit(logging.Events.Snapshot.RetentionDisabled)

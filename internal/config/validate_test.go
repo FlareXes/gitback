@@ -45,13 +45,36 @@ func TestValidate_storagePaths(t *testing.T) {
 			wantIssue: `lists "owner" twice`,
 		},
 		{
-			name:      "negative max age",
-			mutate:    func(c *Config) { c.Health.MaxAgeHours = -1 },
-			wantIssue: "health.max_age_hours must be >= 0",
+			name:      "negative max sync age",
+			mutate:    func(c *Config) { c.Health.MaxSyncAgeHours = -1 },
+			wantIssue: "health.max_sync_age_hours must be >= 0",
 		},
 		{
-			name:   "max age zero turns the check off",
-			mutate: func(c *Config) { c.Health.MaxAgeHours = 0 },
+			name:      "negative max snapshot age",
+			mutate:    func(c *Config) { c.Health.MaxSnapshotAgeHours = -1 },
+			wantIssue: "health.max_snapshot_age_hours must be >= 0",
+		},
+		{
+			name: "max age zero turns the checks off",
+			mutate: func(c *Config) {
+				c.Health.MaxSyncAgeHours = 0
+				c.Health.MaxSnapshotAgeHours = 0
+			},
+		},
+		{
+			name:      "negative keep_last",
+			mutate:    func(c *Config) { c.Snapshot.KeepLast = -1 },
+			wantIssue: "snapshot.keep_last must be >= 0",
+		},
+		{
+			name:      "negative delete_after_days",
+			mutate:    func(c *Config) { c.Logging.DeleteAfterDays = -1 },
+			wantIssue: "logging.delete_after_days must be >= 0",
+		},
+		{
+			name:      "negative keep_newest_files",
+			mutate:    func(c *Config) { c.Logging.KeepNewestFiles = -1 },
+			wantIssue: "logging.keep_newest_files must be >= 0",
 		},
 		{
 			name:      "relative mirror_root",

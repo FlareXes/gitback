@@ -55,7 +55,7 @@ func Open(home string, progress domain.Progress) (*App, error) {
 		}
 	}
 
-	logger, err := logging.New(paths.LogDir, paths.Home, cfg.Logging.MinKeep, cfg.Logging.RetentionDays)
+	logger, err := logging.New(paths.LogDir, paths.Home, cfg.Logging.KeepNewestFiles, cfg.Logging.DeleteAfterDays)
 	if err != nil {
 		return nil, err
 	}

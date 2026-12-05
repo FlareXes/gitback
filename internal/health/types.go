@@ -71,7 +71,8 @@ type SnapshotHealth struct {
 	// does not make the backup current.
 	LatestComplete string `json:"latest_complete,omitempty"`
 
-	// Stale is set when LatestComplete is older than health.max_age_hours,
+	// Stale is set when LatestComplete is older than
+	// health.max_snapshot_age_hours,
 	// or when snapshots exist but none is complete.
 	Stale bool `json:"stale,omitempty"`
 }
@@ -89,7 +90,7 @@ type SyncHealth struct {
 	CompletedAt string `json:"completed_at,omitempty"`
 
 	// Stale is set when the last sync finished longer ago than
-	// health.max_age_hours.
+	// health.max_sync_age_hours.
 	Stale bool `json:"stale,omitempty"`
 }
 

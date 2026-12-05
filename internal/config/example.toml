@@ -84,16 +84,16 @@ output_directory = "/home/user/.local/share/gitback/snapshots"
 # default.
 #
 # Edge cases:
-#   0 or negative -> retention is disabled entirely; snapshots
-#                    accumulate forever. You are responsible for
-#                    managing disk space in this case.
+#   0              -> nothing is ever deleted; snapshots accumulate
+#                     forever. You are responsible for managing disk
+#                     space in this case.
 #   1              -> only the most recent snapshot is ever kept;
 #                     every new snapshot immediately deletes the
 #                     previous one. This is a common accidental
 #                     misconfiguration — if you meant "keep at least
 #                     one", this still does that, but you have zero
 #                     history beyond the current snapshot.
-retention = 7
+keep_last = 7
 
 
 [sync]
@@ -171,47 +171,49 @@ prune = false
 # — it does not stop a sync from running. Valid range: 0-100.
 minimum_free_disk_percent = 20
 
-# `gitback health` warns when the last sync, or the newest complete
-# snapshot, is older than this many hours. This is what notices a
-# scheduled run that has quietly stopped working: nothing fails, nothing
-# is logged, the backups just stop getting newer.
+# `gitback health` warns when the last sync finished more than this many
+# hours ago. This is what notices a scheduled run that has quietly stopped
+# working: nothing fails, nothing is logged, the backups just stop getting
+# newer.
 #
 # Pick a little more than your schedule: 48 suits a daily run, with a day
-# of slack. The same limit applies to syncs and snapshots, so if you
-# snapshot much less often than you sync, raise it or set 0.
-#
+# of slack. 0 turns the check off. Default: 48.
+max_sync_age_hours = 48
+
+# The same check for the newest complete snapshot (a partial snapshot does
+# not count). Separate from the sync limit because the two often run on
+# different schedules: a weekly snapshot wants something like 192.
 # 0 turns the check off. Default: 48.
-max_age_hours = 48
+max_snapshot_age_hours = 48
 
 
 [logging]
 
-# How many days of log files to keep. Log files are named
+# Delete log files older than this many days. Log files are named
 # gitback-YYYY-MM-DD-weekday.log, one per calendar day (local time).
 #
 # Edge cases:
-#   0 or negative -> pruning is disabled entirely; every log file is
-#                    kept forever, regardless of min_keep below.
-retention_days = 30
+#   0 -> pruning is disabled entirely; every log file is kept
+#        forever, regardless of keep_newest_files below.
+delete_after_days = 30
 
-# Regardless of retention_days, the N most recent log files are never
+# Regardless of delete_after_days, the N most recent log files are never
 # deleted. This protects infrequent schedules — e.g. a sync that only
 # runs weekly or monthly would otherwise find every existing log past
-# the retention cutoff on its first run back after a long gap, and
+# the cutoff on its first run back after a long gap, and
 # delete all of them in a single pass, leaving nothing but that day's
 # log.
 #
 # Edge cases:
 #   0   -> no floor at all; pruning is governed purely by
-#          retention_days. This is different from disabling pruning —
-#          with retention_days = 30 and min_keep = 0, every log older
-#          than 30 days is deleted with no exceptions, which is
+#          delete_after_days. This is different from disabling pruning:
+#          with delete_after_days = 30 and keep_newest_files = 0, every
+#          log older than 30 days is deleted with no exceptions, which is
 #          exactly the "delete everything after a long gap" scenario
-#          min_keep normally protects against.
+#          keep_newest_files normally protects against.
 #   N>0 -> the N most recent log files always survive, even if every
-#          one of them is older than retention_days.
+#          one of them is older than delete_after_days.
 #
-# If you run gitback multiple times per day, min_keep in terms of
-# calendar days covered is less than min_keep itself, since multiple
-# runs on the same day still share one log file.
-min_keep = 10
+# If you run gitback multiple times per day, N files cover fewer than N
+# calendar days, since runs on the same day share one log file.
+keep_newest_files = 10

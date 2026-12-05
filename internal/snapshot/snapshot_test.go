@@ -171,7 +171,7 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	cfg.Snapshot.Retention = 1
+	cfg.Snapshot.KeepLast = 1
 
 	for _, dir := range []string{
 		paths.StateDir, paths.LogDir,
@@ -289,7 +289,7 @@ func TestCreate_archiveFailingItsTestIsRejected(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	cfg.Snapshot.Retention = 1
+	cfg.Snapshot.KeepLast = 1
 	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)

@@ -82,7 +82,7 @@ backup_gists = true        # also back up gists
 affiliation = ["owner"]    # whose repos: "owner", "collaborator", "organization_member"
 
 [snapshot]
-retention = 0              # 0 = keep every snapshot, N = keep the N newest
+keep_last = 0              # 0 = keep every snapshot, N = keep the N newest
 
 [sync]
 workers = 3                # parallel clone/update jobs
@@ -90,7 +90,8 @@ prune = false              # true = also delete branches and tags deleted on Git
 git_timeout_minutes = 0    # kill a git command after this long; 0 = no limit
 
 [health]
-max_age_hours = 48         # `health` warns if the last sync or snapshot is older; 0 = off
+max_sync_age_hours = 48      # `health` warns if the last sync is older than this; 0 = off
+max_snapshot_age_hours = 48  # same for the newest complete snapshot; 0 = off
 ```
 
 An unrecognised setting is an error, so a typo can never be silently ignored.

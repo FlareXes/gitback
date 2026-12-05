@@ -89,7 +89,7 @@ func TestApplyRetention_logsCompletionWhenNothingIsDeleted(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	cfg.Snapshot.Retention = 5
+	cfg.Snapshot.KeepLast = 5
 
 	for _, dir := range []string{paths.LogDir, cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {

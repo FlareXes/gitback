@@ -33,8 +33,8 @@ func generate(cfg *config.Config, paths store.Paths, now time.Time) (*HealthRepo
 		Status: "healthy",
 
 		Retention: RetentionHealth{
-			Enabled: cfg.Snapshot.Retention > 0,
-			Keep:    cfg.Snapshot.Retention,
+			Enabled: cfg.Snapshot.KeepLast > 0,
+			Keep:    cfg.Snapshot.KeepLast,
 		},
 	}
 
@@ -248,44 +248,61 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 // nothing fails. Comparing the last sync and the newest complete snapshot
 // with the clock is the only way to see it.
 //
-// health.max_age_hours = 0 turns this off. Snapshots are judged by the
-// UTC stamp in the file name rather than the file's modification time,
-// because copying or restoring a file changes its mtime and not its name.
+// health.max_sync_age_hours and health.max_snapshot_age_hours are separate
+// because the two often run on different schedules; 0 turns a check off.
 func populateFreshness(cfg *config.Config, report *HealthReport, now time.Time) {
+	populateSyncFreshness(cfg, report, now)
+	populateSnapshotFreshness(cfg, report, now)
+}
 
-	if cfg.Health.MaxAgeHours <= 0 {
+func populateSyncFreshness(cfg *config.Config, report *HealthReport, now time.Time) {
+
+	if cfg.Health.MaxSyncAgeHours <= 0 {
 		return
 	}
 
-	limit := time.Duration(cfg.Health.MaxAgeHours) * time.Hour
+	limit := time.Duration(cfg.Health.MaxSyncAgeHours) * time.Hour
 
-	// Sync. With no recorded time there is nothing to age; the "no mirrors"
-	// check already reports that case.
-	if report.Sync.CompletedAt != "" {
-
-		finished, err := time.Parse(time.RFC3339, report.Sync.CompletedAt)
-
-		switch {
-		case err != nil:
-			report.Warnings = append(
-				report.Warnings,
-				fmt.Sprintf("could not read the time of the last sync: %v", err),
-			)
-
-		case now.Sub(finished) > limit:
-			report.Sync.Stale = true
-			report.Warnings = append(
-				report.Warnings,
-				fmt.Sprintf("last sync finished %s ago (limit %s)", formatAge(now.Sub(finished)), formatAge(limit)),
-			)
-			report.Recommendations = append(
-				report.Recommendations,
-				"run `gitback sync`, and check that whatever schedules gitback is still running",
-			)
-		}
+	// With no recorded time there is nothing to age; the "no mirrors" check
+	// already reports that case.
+	if report.Sync.CompletedAt == "" {
+		return
 	}
 
-	// Snapshots. None at all is covered by "consider creating a snapshot".
+	finished, err := time.Parse(time.RFC3339, report.Sync.CompletedAt)
+
+	switch {
+	case err != nil:
+		report.Warnings = append(
+			report.Warnings,
+			fmt.Sprintf("could not read the time of the last sync: %v", err),
+		)
+
+	case now.Sub(finished) > limit:
+		report.Sync.Stale = true
+		report.Warnings = append(
+			report.Warnings,
+			fmt.Sprintf("last sync finished %s ago (limit %s)", formatAge(now.Sub(finished)), formatAge(limit)),
+		)
+		report.Recommendations = append(
+			report.Recommendations,
+			"run `gitback sync`, and check that whatever schedules gitback is still running",
+		)
+	}
+}
+
+// populateSnapshotFreshness judges snapshots by the UTC stamp in the file
+// name rather than the file's modification time, because copying or
+// restoring a file changes its mtime and not its name.
+func populateSnapshotFreshness(cfg *config.Config, report *HealthReport, now time.Time) {
+
+	if cfg.Health.MaxSnapshotAgeHours <= 0 {
+		return
+	}
+
+	limit := time.Duration(cfg.Health.MaxSnapshotAgeHours) * time.Hour
+
+	// None at all is covered by "consider creating a snapshot".
 	if report.Snapshots.Count == 0 {
 		return
 	}
@@ -422,7 +439,7 @@ func populateWarnings(cfg *config.Config, report *HealthReport) {
 	}
 
 	// Snapshot retention
-	if cfg.Snapshot.Retention == 1 {
+	if cfg.Snapshot.KeepLast == 1 {
 
 		report.Warnings = append(
 			report.Warnings,

@@ -40,7 +40,10 @@ type StorageConfig struct {
 
 type SnapshotConfig struct {
 	OutputDirectory string `mapstructure:"output_directory"`
-	Retention       int    `mapstructure:"retention"`
+
+	// KeepLast is how many of the newest snapshots survive; older ones are
+	// deleted after each successful snapshot. 0 keeps every snapshot.
+	KeepLast int `mapstructure:"keep_last"`
 }
 
 type SyncConfig struct {
@@ -70,18 +73,24 @@ type SyncConfig struct {
 type HealthConfig struct {
 	MinimumFreeDiskPercent uint8 `mapstructure:"minimum_free_disk_percent"`
 
-	// MaxAgeHours is how old the last sync and the newest complete snapshot
-	// may be before `gitback health` warns. 0 turns the check off.
-	MaxAgeHours int `mapstructure:"max_age_hours"`
+	// MaxSyncAgeHours is how long ago the last sync may have finished before
+	// `gitback health` warns. 0 turns the check off.
+	MaxSyncAgeHours int `mapstructure:"max_sync_age_hours"`
+
+	// MaxSnapshotAgeHours is the same for the newest complete snapshot. They
+	// are separate settings because syncing and snapshotting often run on
+	// different schedules. 0 turns the check off.
+	MaxSnapshotAgeHours int `mapstructure:"max_snapshot_age_hours"`
 }
 
 type LoggingConfig struct {
-	// <= 0 disables pruning; log files are kept forever.
-	RetentionDays int `mapstructure:"retention_days"`
+	// DeleteAfterDays deletes log files older than this many days. 0 keeps
+	// every log file forever.
+	DeleteAfterDays int `mapstructure:"delete_after_days"`
 
-	// The N most recent log files are never deleted, regardless of
-	// RetentionDays.
-	MinKeep int `mapstructure:"min_keep"`
+	// KeepNewestFiles is a floor: the N most recent log files are never
+	// deleted, however old, so a rare schedule does not wipe its own history.
+	KeepNewestFiles int `mapstructure:"keep_newest_files"`
 }
 
 // Mirrors is the mirror tree under the user-configured MirrorRoot. The
@@ -101,7 +110,7 @@ func Default(paths store.Paths) Config {
 		},
 		Snapshot: SnapshotConfig{
 			OutputDirectory: filepath.Join(paths.DataDir, "snapshots"),
-			Retention:       0,
+			KeepLast:        0,
 		},
 		Sync: SyncConfig{
 			Workers:          3,
@@ -114,11 +123,12 @@ func Default(paths store.Paths) Config {
 		},
 		Health: HealthConfig{
 			MinimumFreeDiskPercent: 20,
-			MaxAgeHours:            48,
+			MaxSyncAgeHours:        48,
+			MaxSnapshotAgeHours:    48,
 		},
 		Logging: LoggingConfig{
-			RetentionDays: 30,
-			MinKeep:       10,
+			DeleteAfterDays: 30,
+			KeepNewestFiles: 10,
 		},
 	}
 }
@@ -136,7 +146,7 @@ mirror_root = %q
 
 [snapshot]
 output_directory = %q
-retention = %d
+keep_last = %d
 
 [sync]
 workers = %d
@@ -147,26 +157,28 @@ prune = %t
 
 [health]
 minimum_free_disk_percent = %d
-max_age_hours = %d
+max_sync_age_hours = %d
+max_snapshot_age_hours = %d
 
 [logging]
-retention_days = %d
-min_keep = %d
+delete_after_days = %d
+keep_newest_files = %d
 `,
 		cfg.GitHub.BackupGists,
 		tomlStrings(cfg.GitHub.Affiliation),
 		cfg.Storage.MirrorRoot,
 		cfg.Snapshot.OutputDirectory,
-		cfg.Snapshot.Retention,
+		cfg.Snapshot.KeepLast,
 		cfg.Sync.Workers,
 		cfg.Sync.RetryAttempts,
 		cfg.Sync.GitTimeoutMinutes,
 		cfg.Sync.FsckIntervalDays,
 		cfg.Sync.Prune,
 		cfg.Health.MinimumFreeDiskPercent,
-		cfg.Health.MaxAgeHours,
-		cfg.Logging.RetentionDays,
-		cfg.Logging.MinKeep,
+		cfg.Health.MaxSyncAgeHours,
+		cfg.Health.MaxSnapshotAgeHours,
+		cfg.Logging.DeleteAfterDays,
+		cfg.Logging.KeepNewestFiles,
 	)
 
 	return os.WriteFile(path, []byte(content), 0600)
@@ -232,6 +244,12 @@ func ReadConfig(paths store.Paths, cfg *Config) error {
 	v.AutomaticEnv()
 
 	if err := v.ReadInConfig(); err != nil {
+		return err
+	}
+
+	// A setting an earlier GitBack accepted under another name gets its own
+	// message, ahead of the generic one, so the fix is obvious.
+	if err := renamedSettingsError(paths.ConfigFile, v.IsSet); err != nil {
 		return err
 	}
 

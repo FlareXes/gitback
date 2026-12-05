@@ -158,7 +158,8 @@ func freshnessFixture(t *testing.T, maxAgeHours int, now, syncedAt time.Time, sn
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
 	cfg.Health.MinimumFreeDiskPercent = 0 // independent of the test machine's disk
-	cfg.Health.MaxAgeHours = maxAgeHours
+	cfg.Health.MaxSyncAgeHours = maxAgeHours
+	cfg.Health.MaxSnapshotAgeHours = maxAgeHours
 
 	for _, dir := range []string{paths.StateDir, cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -237,7 +238,7 @@ func TestFreshness(t *testing.T) {
 		}
 	})
 
-	t.Run("max_age_hours = 0 turns it off", func(t *testing.T) {
+	t.Run("a limit of 0 turns the check off", func(t *testing.T) {
 		r := freshnessFixture(t, 0, now, hoursAgo(24*400), snap(24*400))
 		if r.Status != "healthy" || r.Sync.Stale || r.Snapshots.Stale {
 			t.Errorf("status = %q with the check off", r.Status)
