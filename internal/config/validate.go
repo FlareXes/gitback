@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -56,6 +57,8 @@ func (c *Config) Validate() error {
 			"health.minimum_free_disk_percent must be between 0 and 100",
 		)
 	}
+
+	issues = append(issues, c.affiliationIssues()...)
 
 	if c.Health.MaxAgeHours < 0 {
 		issues = append(
@@ -154,4 +157,33 @@ func within(parent, child string) bool {
 
 	return rel != "." && rel != ".." &&
 		!strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// affiliationIssues checks github.affiliation. An empty list would make
+// discovery list nothing, so it is refused rather than read as "default".
+func (c *Config) affiliationIssues() []string {
+
+	if len(c.GitHub.Affiliation) == 0 {
+		return []string{
+			"github.affiliation must list at least one of: " + strings.Join(ValidAffiliations, ", "),
+		}
+	}
+
+	var issues []string
+	seen := map[string]bool{}
+
+	for _, a := range c.GitHub.Affiliation {
+		switch {
+		case !slices.Contains(ValidAffiliations, a):
+			issues = append(issues, fmt.Sprintf(
+				"github.affiliation has unknown value %q (valid: %s)",
+				a, strings.Join(ValidAffiliations, ", "),
+			))
+		case seen[a]:
+			issues = append(issues, fmt.Sprintf("github.affiliation lists %q twice", a))
+		}
+		seen[a] = true
+	}
+
+	return issues
 }

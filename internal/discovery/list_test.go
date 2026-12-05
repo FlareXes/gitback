@@ -103,3 +103,35 @@ func TestDiscoverKind_userCancellationStaysACancellation(t *testing.T) {
 		t.Fatalf("Ctrl-C must not be reported as a timeout: %v", err)
 	}
 }
+
+// GitHub's own default for `affiliation` is owner, collaborator and
+// organization member together. The request must always carry the
+// configured value so that default can never leak back in.
+func TestRepositoryListOptions_sendsTheConfiguredAffiliation(t *testing.T) {
+
+	tests := []struct {
+		name string
+		in   []string
+		want string
+	}{
+		{"owner only", []string{"owner"}, "owner"},
+		{"several", []string{"owner", "organization_member"}, "owner,organization_member"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+
+			opt := repositoryListOptions(tt.in, 3)
+
+			if opt.Affiliation != tt.want {
+				t.Errorf("Affiliation = %q, want %q", opt.Affiliation, tt.want)
+			}
+			if opt.Visibility != "all" {
+				t.Errorf("Visibility = %q, want all: private repositories must stay included", opt.Visibility)
+			}
+			if opt.Page != 3 || opt.PerPage != 100 {
+				t.Errorf("page = %d, per page = %d", opt.Page, opt.PerPage)
+			}
+		})
+	}
+}

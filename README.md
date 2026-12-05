@@ -78,6 +78,7 @@ Each step is also a command of its own. One failed repository never stops the ot
 ```toml
 [github]
 backup_gists = true        # also back up gists
+affiliation = ["owner"]    # whose repos: "owner", "collaborator", "organization_member"
 
 [snapshot]
 retention = 0              # 0 = keep every snapshot, N = keep the N newest

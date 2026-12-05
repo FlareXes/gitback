@@ -24,6 +24,28 @@
 # to repositories. Default: true.
 backup_gists = true
 
+# Which repositories to back up. GitHub knows three kinds, and you can
+# list any combination:
+#
+#   "owner"               repositories that belong to your account.
+#   "collaborator"        other people's repositories you were added to.
+#   "organization_member" repositories of organizations you belong to,
+#                         including ones you only have read access to.
+#
+# GitHub's own default is all three, which on an account that belongs to
+# a few organizations can mean hundreds of repositories you never wrote.
+# GitBack defaults to your own, so a backup is what you expect it to be.
+# Add the others only if you want those backed up too.
+#
+# Gists are not affected: only your own gists are listed.
+#
+# Narrowing this later leaves mirrors that are already on disk where they
+# are. They are no longer updated, and `gitback health` lists them under
+# "Not in inventory".
+#
+# Default: ["owner"].
+affiliation = ["owner"]
+
 
 [storage]
 

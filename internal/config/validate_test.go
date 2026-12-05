@@ -26,6 +26,25 @@ func TestValidate_storagePaths(t *testing.T) {
 			wantIssue: "sync.git_timeout_minutes must be >= 0",
 		},
 		{
+			name:   "owner and collaborator",
+			mutate: func(c *Config) { c.GitHub.Affiliation = []string{"owner", "collaborator"} },
+		},
+		{
+			name:      "empty affiliation",
+			mutate:    func(c *Config) { c.GitHub.Affiliation = nil },
+			wantIssue: "github.affiliation must list at least one of",
+		},
+		{
+			name:      "unknown affiliation",
+			mutate:    func(c *Config) { c.GitHub.Affiliation = []string{"owner", "everything"} },
+			wantIssue: `unknown value "everything"`,
+		},
+		{
+			name:      "duplicate affiliation",
+			mutate:    func(c *Config) { c.GitHub.Affiliation = []string{"owner", "owner"} },
+			wantIssue: `lists "owner" twice`,
+		},
+		{
 			name:      "negative max age",
 			mutate:    func(c *Config) { c.Health.MaxAgeHours = -1 },
 			wantIssue: "health.max_age_hours must be >= 0",

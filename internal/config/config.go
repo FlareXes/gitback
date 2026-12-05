@@ -22,7 +22,17 @@ type Config struct {
 
 type GitHubConfig struct {
 	BackupGists bool `mapstructure:"backup_gists"`
+
+	// Affiliation says which repositories discovery lists: the ones the
+	// token's user owns, ones they collaborate on, and/or ones they can
+	// reach as an organization member. Values are GitHub's own words for
+	// the `affiliation` parameter of "list repositories for the
+	// authenticated user"; see ValidAffiliations.
+	Affiliation []string `mapstructure:"affiliation"`
 }
+
+// ValidAffiliations are the values GitHub accepts for `affiliation`.
+var ValidAffiliations = []string{"owner", "collaborator", "organization_member"}
 
 type StorageConfig struct {
 	MirrorRoot string `mapstructure:"mirror_root"`
@@ -79,7 +89,7 @@ func (c Config) Mirrors() store.MirrorTree {
 // that default mirror/snapshot paths sit alongside GitBack's other data.
 func Default(paths store.Paths) Config {
 	return Config{
-		GitHub: GitHubConfig{BackupGists: true},
+		GitHub: GitHubConfig{BackupGists: true, Affiliation: []string{"owner"}},
 		Storage: StorageConfig{
 			MirrorRoot: filepath.Join(paths.DataDir, "mirrors"),
 		},
@@ -110,6 +120,7 @@ func Write(path string, cfg Config) error {
 
 [github]
 backup_gists = %t
+affiliation = %s
 
 [storage]
 mirror_root = %q
@@ -133,6 +144,7 @@ retention_days = %d
 min_keep = %d
 `,
 		cfg.GitHub.BackupGists,
+		tomlStrings(cfg.GitHub.Affiliation),
 		cfg.Storage.MirrorRoot,
 		cfg.Snapshot.OutputDirectory,
 		cfg.Snapshot.Retention,
@@ -147,6 +159,15 @@ min_keep = %d
 	)
 
 	return os.WriteFile(path, []byte(content), 0600)
+}
+
+// tomlStrings writes list as a TOML array of strings: ["a", "b"].
+func tomlStrings(list []string) string {
+	quoted := make([]string, len(list))
+	for i, s := range list {
+		quoted[i] = fmt.Sprintf("%q", s)
+	}
+	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
 // Load reads and validates configuration using the given Paths to locate

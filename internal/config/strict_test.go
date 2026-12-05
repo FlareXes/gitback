@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -67,8 +68,35 @@ func TestWrite_outputLoadsStrictly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a freshly written config must load: %v", err)
 	}
-	if *got != want {
+	if !reflect.DeepEqual(*got, want) {
 		t.Errorf("round trip changed the config\n got: %+v\nwant: %+v", *got, want)
+	}
+}
+
+func TestLoad_affiliationIsAList(t *testing.T) {
+
+	got, err := loadText(t, "[github]\naffiliation = [\"owner\", \"collaborator\"]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"owner", "collaborator"}
+	if !reflect.DeepEqual(got.GitHub.Affiliation, want) {
+		t.Errorf("Affiliation = %v, want %v", got.GitHub.Affiliation, want)
+	}
+}
+
+// A config written by an older gitback has no affiliation. It must load
+// with the default, which is the owner only.
+func TestLoad_missingAffiliationDefaultsToOwner(t *testing.T) {
+
+	got, err := loadText(t, "[github]\nbackup_gists = false\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got.GitHub.Affiliation, []string{"owner"}) {
+		t.Errorf("Affiliation = %v, want [owner]", got.GitHub.Affiliation)
 	}
 }
 
