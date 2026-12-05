@@ -75,7 +75,7 @@ func classifyFsckFailure(err error, output string) error {
 	return fmt.Errorf("%w: %s", ErrMirrorCorrupt, detail)
 }
 
-func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
+func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 
 	target := e.mirrorPath(repo)
 	started := e.now()

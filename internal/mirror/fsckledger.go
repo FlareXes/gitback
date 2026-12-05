@@ -123,10 +123,10 @@ func (e *Engine) saveFsckLedger() {
 	}
 }
 
-// verifyMirror runs the integrity check on an existing mirror unless it
+// fsckIfDue runs the integrity check on an existing mirror unless it
 // passed one recently enough. Everything that follows a verdict (quarantine,
 // recovery) is the caller's business; this only decides whether to look.
-func (e *Engine) verifyMirror(ctx context.Context, repo domain.Repo) error {
+func (e *Engine) fsckIfDue(ctx context.Context, repo domain.Repo) error {
 
 	now := e.now()
 
@@ -146,5 +146,5 @@ func (e *Engine) verifyMirror(ctx context.Context, repo domain.Repo) error {
 		return nil
 	}
 
-	return e.validateMirror(ctx, repo)
+	return e.fsckMirror(ctx, repo)
 }

@@ -240,7 +240,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 	}
 
 	// Validate the existing mirror before attempting to update it.
-	if err := e.verifyMirror(ctx, repo); err != nil {
+	if err := e.fsckIfDue(ctx, repo); err != nil {
 
 		// Corrupt mirrors cannot be updated; return error for retry logic.
 		if errors.Is(err, ErrMirrorCorrupt) {
@@ -344,12 +344,12 @@ func (e *Engine) recoverCorruptMirror(
 
 	// cloneMirror already stages to <mirror path>.tmp and only renames into
 	// place on success, so recovery's "clone fresh, verify, activate"
-	// need is met by cloneMirror + validateMirror directly.
+	// need is met by cloneMirror + fsckMirror directly.
 	if err := e.cloneMirror(ctx, repo); err != nil {
 		return err
 	}
 
-	if err := e.validateMirror(ctx, repo); err != nil {
+	if err := e.fsckMirror(ctx, repo); err != nil {
 		return err
 	}
 
