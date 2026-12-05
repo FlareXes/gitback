@@ -133,57 +133,6 @@ func Default(paths store.Paths) Config {
 	}
 }
 
-// Write writes the GitBack configuration file.
-func Write(path string, cfg Config) error {
-	content := fmt.Sprintf(`# GitBack configuration
-
-[github]
-backup_gists = %t
-affiliation = %s
-
-[storage]
-mirror_root = %q
-
-[snapshot]
-output_directory = %q
-keep_last = %d
-
-[sync]
-workers = %d
-retry_attempts = %d
-git_timeout_minutes = %d
-fsck_interval_days = %d
-prune = %t
-
-[health]
-minimum_free_disk_percent = %d
-max_sync_age_hours = %d
-max_snapshot_age_hours = %d
-
-[logging]
-delete_after_days = %d
-keep_newest_files = %d
-`,
-		cfg.GitHub.BackupGists,
-		tomlStrings(cfg.GitHub.Affiliation),
-		cfg.Storage.MirrorRoot,
-		cfg.Snapshot.OutputDirectory,
-		cfg.Snapshot.KeepLast,
-		cfg.Sync.Workers,
-		cfg.Sync.RetryAttempts,
-		cfg.Sync.GitTimeoutMinutes,
-		cfg.Sync.FsckIntervalDays,
-		cfg.Sync.Prune,
-		cfg.Health.MinimumFreeDiskPercent,
-		cfg.Health.MaxSyncAgeHours,
-		cfg.Health.MaxSnapshotAgeHours,
-		cfg.Logging.DeleteAfterDays,
-		cfg.Logging.KeepNewestFiles,
-	)
-
-	return os.WriteFile(path, []byte(content), 0600)
-}
-
 // tomlStrings writes list as a TOML array of strings: ["a", "b"].
 func tomlStrings(list []string) string {
 	quoted := make([]string, len(list))

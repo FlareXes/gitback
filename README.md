@@ -74,7 +74,7 @@ Each step is also a command of its own. One failed repository never stops the ot
 
 ## Configuration
 
-`gitback init` writes `~/.config/gitback/config.toml`. These are the settings most people change; `gitback config example` prints all of them, explained.
+`gitback init` writes `~/.config/gitback/config.toml` with every setting explained in comments: what it does, the values it accepts and its default. These are the ones most people change; `gitback config example` prints a longer reference.
 
 ```toml
 [github]
