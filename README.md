@@ -8,6 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/FlareXes/gitback)](https://github.com/FlareXes/gitback/releases)
 [![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8)](go.mod)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/FlareXes/gitback)
 
 </div>
 
