@@ -163,14 +163,25 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// A snapshot is only a backup if it can be read back. Test the
 	// compressed file before it is checksummed and before retention can
 	// delete older snapshots on the strength of it.
+	testStarted := time.Now()
+
 	if err := e.testArchive(ctx, archiveFile); err != nil {
 		return err
 	}
 
 	e.logger.Emit(
+		logging.Events.Snapshot.ArchiveTested,
+		logging.WithDuration(time.Since(testStarted)),
+		logging.WithDetails(map[string]any{"archive": archiveFile}),
+	)
+
+	archiveSize := fileSize(archiveFile)
+
+	e.logger.Emit(
 		logging.Events.Snapshot.CompressionCompleted,
 		logging.WithDetails(map[string]any{
-			"archive": archiveFile,
+			"archive":    archiveFile,
+			"size_bytes": archiveSize,
 		}),
 	)
 
@@ -179,7 +190,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	e.progress.Line("[4/5] Generating checksum")
 
-	if err := e.sha256(archiveFile, checksumFile); err != nil {
+	digest, err := e.sha256(archiveFile, checksumFile)
+	if err != nil {
 		return err
 	}
 
@@ -187,6 +199,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		logging.Events.Snapshot.ChecksumCompleted,
 		logging.WithDetails(map[string]any{
 			"checksum": checksumFile,
+			"sha256":   digest,
 		}),
 	)
 
@@ -204,10 +217,12 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	}
 
 	e.progress.Line("")
+	size := domain.FormatBytes(archiveSize)
+
 	if partial {
-		e.progress.Line("Partial snapshot saved at " + archiveFile + " (some mirrors failed)")
+		e.progress.Linef("Partial snapshot saved at %s (%s, some mirrors failed)", archiveFile, size)
 	} else {
-		e.progress.Line("Snapshot saved at " + archiveFile)
+		e.progress.Linef("Snapshot saved at %s (%s)", archiveFile, size)
 	}
 
 	e.logger.Emit(
@@ -216,6 +231,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		logging.WithDetails(map[string]any{
 			"archive":    archiveFile,
 			"checksum":   checksumFile,
+			"size_bytes": archiveSize,
+			"sha256":     digest,
 			"force_mode": force,
 			"partial":    partial,
 		}),
@@ -453,12 +470,23 @@ func createPrivateFile(path string) error {
 	return f.Close()
 }
 
-// Generate a SHA-256 checksum for a file.
-func (e *Engine) sha256(input string, output string) error {
+// fileSize is the size of path in bytes, or 0 if it cannot be read. It is
+// for reporting only, so a failure is not worth failing a snapshot over.
+func fileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// sha256 writes a SHA-256 checksum file for input (in the format
+// `sha256sum -c` reads) and returns the digest as hex.
+func (e *Engine) sha256(input string, output string) (string, error) {
 
 	file, err := os.Open(input)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	defer file.Close()
@@ -466,18 +494,16 @@ func (e *Engine) sha256(input string, output string) error {
 	hash := sha256.New()
 
 	if _, err := io.Copy(hash, file); err != nil {
-		return err
+		return "", err
 	}
 
-	sum := fmt.Sprintf(
-		"%x  %s\n",
-		hash.Sum(nil),
-		filepath.Base(input),
-	)
+	digest := fmt.Sprintf("%x", hash.Sum(nil))
 
-	return os.WriteFile(
-		output,
-		[]byte(sum),
-		0600,
-	)
+	line := fmt.Sprintf("%s  %s\n", digest, filepath.Base(input))
+
+	if err := os.WriteFile(output, []byte(line), 0600); err != nil {
+		return "", err
+	}
+
+	return digest, nil
 }

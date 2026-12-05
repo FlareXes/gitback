@@ -125,6 +125,10 @@ type SnapshotEvents struct {
 	CompressionStarted   EventDef
 	CompressionCompleted EventDef
 
+	// ArchiveTested: the compressed archive was read back in full and
+	// decoded cleanly (zstd -t). Until this passes it is not a backup.
+	ArchiveTested EventDef
+
 	ChecksumStarted   EventDef
 	ChecksumCompleted EventDef
 
@@ -608,6 +612,13 @@ var Events = EventCatalog{
 			Level:     Info,
 			Message:   "Snapshot checksum generation started",
 		},
+		ArchiveTested: EventDef{
+			Component: ComponentSnapshot,
+			Code:      "archive_tested",
+			Level:     Info,
+			Message:   "Snapshot archive passed its integrity test",
+		},
+
 		ChecksumCompleted: EventDef{
 			Component: ComponentSnapshot,
 			Code:      "checksum_completed",
