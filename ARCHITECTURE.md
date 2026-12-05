@@ -10,7 +10,8 @@ GitBack makes local backups of a GitHub account. It does it in three steps
 that can each be run alone:
 
 1. **discover**: ask GitHub which repositories and gists the token's account
-   owns, and save the list (the *inventory*).
+   owns (`[github] affiliation` widens this), and save the list (the
+   *inventory*).
 2. **sync**: keep a bare `git clone --mirror` of everything in the inventory
    up to date, recovering any that turn out to be corrupt.
 3. **snapshot**: pack the mirrors into one dated, checksummed `tar.zst`.
@@ -87,9 +88,11 @@ why.
 5. **discover**: `discovery.Client` pages through GitHub, validates each URL
    with `domain.ParseCloneURL`, and writes `repositories.txt` and `gists.txt`
    (`store.WriteInventory`).
-6. **sync**: `mirror.Engine` reads the inventory (`store.ReadInventory`),
-   runs a pool of workers, and records one `domain.Outcome` per repository in
-   `mirrors.json` (`store.SaveMirrors`).
+6. **sync**: `mirror.Engine` reads both inventories (`store.ReadInventory`)
+   before doing any work, runs one pool of workers over repositories then
+   gists, and records one `domain.Outcome` per repository in `mirrors.json`
+   (`store.SaveMirrors`). A missing inventory is an error. It also keeps
+   `fsck.json`, the time each mirror last passed `git fsck`.
 7. **snapshot**: `snapshot.Engine` verifies the mirrors, then tars,
    compresses, checksums and prunes.
 8. Every step logs started / completed / failed / interrupted through
@@ -177,3 +180,8 @@ Short records of choices that are easy to ask about later.
 | D18 | Unknown settings in `config.toml` are an error. | A typo that leaves a default in force fails silently, which is the worst failure for a backup tool. |
 | D19 | Linux only, stated in the README and not enforced in code. | flock and statfs differ elsewhere. Nothing tries to support other systems, and a build for one fails on its own; a special file to explain that was not worth having. |
 | D20 | Hidden token entry uses `golang.org/x/term` (`ReadPassword`), the same call everyone else uses. | Go's standard library has no equivalent of Python's `getpass`; `x/term` is maintained by the Go team and works on every platform. A first version hand-wrote the terminal calls to avoid a dependency; that was more code to own for no benefit. |
+| D21 | A missing inventory is an error (`mirror.ErrNoInventory`); an empty one is a warning. Both inventories are read before any syncing. | Discovery always writes the file, so a missing one means discover never ran. Treating it as "zero repos, success" exited 0 and overwrote `mirrors.json` with nothing. |
+| D22 | `health` checks freshness: `[health] max_age_hours` against the last sync and the newest complete snapshot, the latter by the stamp in its name. | Every other check reports what the last run did. Only the clock can show that nothing has run since. |
+| D23 | Discovery always sends `affiliation`, default `["owner"]`. | GitHub's default adds collaborator and organization repositories to "yours", which is more than a person expects a backup of their account to contain. |
+| D24 | `[sync] fsck_interval_days` (default 0 = every sync) with `state/fsck.json`. The record only holds "passed at T"; a failed check or update, or a fresh clone, deletes the entry. | fsck reads every object of every mirror on every run. Skipping is opt-in, and any doubt about a mirror brings its check forward. |
+| D25 | One worker pool for repositories and gists, repositories queued first. | Two sequential pools left workers idle while the slowest repository ran. |
