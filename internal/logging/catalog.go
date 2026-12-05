@@ -36,13 +36,15 @@ type GitHubEvents struct {
 
 	DiscoverySummary EventDef
 	PageFetched      EventDef
-	InventoryLoaded  EventDef
 
 	RateLimit         EventDef
 	TokenExpiringSoon EventDef
 }
 
 type InventoryEvents struct {
+	// Written: discovery saved the inventory of one kind.
+	Written EventDef
+
 	Missing    EventDef
 	Empty      EventDef
 	ReadFailed EventDef
@@ -241,12 +243,6 @@ var Events = EventCatalog{
 			Level:     Info,
 			Message:   "Fetched a page of results from the GitHub API",
 		},
-		InventoryLoaded: EventDef{
-			Component: ComponentGitHub,
-			Code:      "inventory_loaded",
-			Level:     Info,
-			Message:   "Inventory file written",
-		},
 		RateLimit: EventDef{
 			Component: ComponentGitHub,
 			Code:      "rate_limit",
@@ -263,6 +259,12 @@ var Events = EventCatalog{
 	},
 
 	Inventory: InventoryEvents{
+		Written: EventDef{
+			Component: ComponentInventory,
+			Code:      "written",
+			Level:     Info,
+			Message:   "Inventory file written",
+		},
 		Missing: EventDef{
 			Component:   ComponentInventory,
 			Code:        "missing",

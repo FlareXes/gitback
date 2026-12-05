@@ -84,7 +84,7 @@ func (c *Client) logDiscovery(
 ) {
 
 	c.logger.Emit(
-		logging.Events.GitHub.InventoryLoaded,
+		logging.Events.Inventory.Written,
 		logging.WithDetails(map[string]any{
 			"resource": resource,
 			"count":    count,

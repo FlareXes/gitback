@@ -13,7 +13,12 @@ import "github.com/flarexes/gitback/internal/domain"
 //	   owners' same-named repositories were indistinguishable.
 //	2  "repo" holds domain.Repo.Key(): "owner/name" for a repository,
 //	   "gist/<id>" for a gist. No other field changed.
-const schemaVersion = 2
+//	3  the event github.inventory_loaded, which was logged when discovery
+//	   wrote an inventory, is now inventory.written. Its details did not
+//	   change. Several events were added (run.started, mirror.fsck_skipped,
+//	   snapshot.archive_tested, ...) and some gained details; those need no
+//	   bump on their own.
+const schemaVersion = 3
 
 type Level string
 
