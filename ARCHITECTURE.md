@@ -121,7 +121,7 @@ is not exactly a GitHub repository or gist (wrong host, credentials in the
 URL, extra path segments).
 
 **`Kind`** is how repositories and gists share code. Where the two differ
-(which inventory file, which directory, the word in a progress line) the
+(which inventory file, which directory, the word in a message) the
 difference is a `Kind`, not a second copy of the function. If you find
 yourself writing `...Gist` next to `...Repository`, add a `Kind` parameter
 instead.
@@ -187,3 +187,5 @@ Short records of choices that are easy to ask about later.
 | D25 | One worker pool for repositories and gists, repositories queued first. | Two sequential pools left workers idle while the slowest repository ran. |
 | D26 | A sync counts mirrors as cloned, updated or unchanged. "Unchanged" means a fingerprint of every ref is identical before and after `git remote update`; if either fingerprint cannot be taken the mirror counts as updated. | Parsing git's progress text is brittle and varies by version. Refs are the data. A count that overstates activity is safer than one that hides a change. |
 | D27 | Each run logs `run.started` (command, version) before taking the lock. | A refused attempt, and the build that made any entry, should be findable in the log. |
+| D28 | Libraries report `domain.Event`s (stage started or finished, mirror cloned, updated or failed), not text. One renderer in `cli`, the rail, draws every command. | Text from a library cannot say that a mirror failed, with what cause, or that a stage ended, so no layout could be built on it. With events, how output looks lives in one file. |
+| D29 | When stdout is a terminal the rail shows the error once. When it is a pipe or file, `main` also writes it to stderr. | The rail's closing line already says it; repeating it on a terminal is noise. Cron setups that discard stdout still need the error on stderr. |

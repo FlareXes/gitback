@@ -35,6 +35,30 @@ gitback run       # discover → sync → snapshot
 gitback health    # see how your backups are doing
 ```
 
+Every command prints the same layout, with one block per stage and a closing line that carries the verdict and the exit status:
+
+```text
+gitback 0.7.0 · run                        2026-12-05 10:02 +01:00
+│
+├─ Discover
+│    75 repositories · 3 gists                                1.8s
+│
+├─ Sync
+│    + owner/new-tool  cloned
+│    x owner/big-repo  git ran out of time
+│      error  git clone: timed out after 3m0s
+│      fix    raise sync.git_timeout_minutes, or set it to 0 for no limit
+│    78 mirrors · 1 cloned · 76 unchanged · 1 failed           3m 04s
+│
+├─ Snapshot
+│    /home/you/.local/share/gitback/snapshots/2026-12-05T10-02-11Z.partial.tar.zst
+│    211.0 MiB · verified · partial, 1 mirror failed          4.0s
+│
+╰─ PARTIAL  1 mirror failed; run `gitback health` for details  3m 11s · exit 2
+```
+
+Only mirrors that changed or failed get a line; add `--verbose` to see every one. Colour is used on a terminal and never when `NO_COLOR` is set.
+
 GitBack only reads from GitHub, so give its token read access only:
 
 - **Fine-grained token (recommended):** all repositories, `Contents: Read-only` and `Metadata: Read-only`.
