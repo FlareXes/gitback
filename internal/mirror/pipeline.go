@@ -55,7 +55,13 @@ func (e *Engine) syncAll(ctx context.Context, repos []domain.Repo) (repositories
 		close(results)
 	}()
 
+	done := 0
+
 	for result := range results {
+
+		done++
+		e.reportOutcome(result, done, len(repos))
+
 		if result.Kind == domain.KindGist {
 			gists = append(gists, result)
 		} else {
@@ -98,13 +104,32 @@ func kindNoun(kind domain.Kind) string {
 	return "Repository"
 }
 
-// progressLabel is the "[REPO]" / "[GIST]" tag printed before each repo.
-func progressLabel(repo domain.Repo) string {
-	if repo.Kind == domain.KindGist {
-		// The tag already says "gist", so show the bare ID.
-		return "[GIST] " + repo.Name
+// reportOutcome tells the person how one mirror ended: the running count for
+// everything, and a line of its own for a failure. Successes were reported by
+// the worker that knows what it did (cloned, updated, unchanged).
+//
+// A mirror that was only interrupted gets no line: after Ctrl+C there can be
+// dozens, and the run's closing line already says it was interrupted.
+func (e *Engine) reportOutcome(outcome domain.Outcome, done, total int) {
+
+	e.progress.Emit(domain.Event{
+		Kind:    domain.EventWorking,
+		Text:    fmt.Sprintf("syncing %d of %d", done, total),
+		Subject: outcome.Key,
+		Done:    done,
+		Total:   total,
+	})
+
+	if outcome.LastSuccess || outcome.Cause == domain.CauseCancelled {
+		return
 	}
-	return "[REPO] " + repo.Key()
+
+	e.progress.Emit(domain.Event{
+		Kind:    domain.EventMirrorFailed,
+		Subject: outcome.Key,
+		Cause:   outcome.Cause,
+		Text:    outcome.Error,
+	})
 }
 
 // ErrNoInventory means discovery has not produced an inventory file for a
@@ -162,7 +187,7 @@ func (e *Engine) loadInventory(kind domain.Kind) ([]domain.Repo, error) {
 			logging.WithDetails(map[string]any{"inventory_file": inventoryFile}),
 		)
 
-		e.progress.Linef("[WARN] %s inventory empty. Run: gitback discover", noun)
+		e.progress.Warnf("%s inventory empty. Run: gitback discover", strings.ToLower(noun))
 	}
 
 	return repos, nil
@@ -181,8 +206,6 @@ func (e *Engine) dispatchJobs(ctx context.Context, repos []domain.Repo, jobs cha
 		if ctx.Err() != nil {
 			break
 		}
-
-		e.progress.Line(progressLabel(repo))
 
 		jobs <- repo
 	}

@@ -66,7 +66,7 @@ func Init(ctx context.Context, opts InitOptions, progress domain.Progress) (*Ini
 			)
 		}
 
-		progress.Linef("[WARN] Reinitializing existing installation (found: %s)", strings.Join(found, ", "))
+		progress.Warnf("Reinitializing existing installation (found: %s)", strings.Join(found, ", "))
 	}
 
 	if err := paths.EnsureDirs(); err != nil {

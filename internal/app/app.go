@@ -77,14 +77,14 @@ func (a *App) Close() {
 	// The log is the record of the run. If lines could not be written, say so
 	// where the person is looking, because the log cannot.
 	if count, err := a.Logger.WriteFailures(); count > 0 {
-		a.progress.Linef(
-			"[WARN] %d log line(s) could not be written to %s: %v. The run is not affected, but its record is incomplete.",
+		a.progress.Warnf(
+			"%d log line(s) could not be written to %s: %v. The run is not affected, but its record is incomplete.",
 			count, a.Paths.LogDir, err,
 		)
 	}
 
 	if err := a.Logger.Close(); err != nil {
-		a.progress.Linef("[WARN] close log file: %v", err)
+		a.progress.Warnf("close log file: %v", err)
 	}
 }
 

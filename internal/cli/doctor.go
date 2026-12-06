@@ -2,10 +2,8 @@ package cli
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/flarexes/gitback/internal/app"
-	"github.com/flarexes/gitback/internal/doctor"
 	"github.com/spf13/cobra"
 )
 
@@ -20,44 +18,58 @@ var doctorCmd = &cobra.Command{
 			return err
 		}
 
-		for _, w := range result.Warnings {
-			fmt.Fprintf(os.Stderr, "[WARN] %s\n", w)
-		}
+		r := newRail("doctor", verboseFlag)
+		r.Header()
 
 		// Only a relocated instance names its home; default output is unchanged.
 		if result.Home != "" {
-			fmt.Printf("Home: %s\n\n", result.Home)
+			r.Section("Instance", levelPlain, "")
+			r.Row("Home", result.Home)
+			r.EndSection()
 		}
 
-		printDoctorReport(result.Report)
+		if len(result.Warnings) > 0 {
+			r.Section("Warnings", levelPlain, "")
+			for _, w := range result.Warnings {
+				r.Text(r.Mark(levelWarn, "!") + " " + w)
+			}
+			r.EndSection()
+		}
+
+		problems := result.Problems()
+
+		if problems > 0 {
+			r.Section("Checks", levelBad, fmt.Sprintf("%d failed", problems))
+		} else {
+			r.Section("Checks", levelOK, "ok")
+		}
+
+		for _, check := range result.Report.Checks {
+
+			if check.Success {
+				r.Text(r.Mark(levelOK, "ok") + "  " + check.Name)
+				continue
+			}
+
+			r.Text(r.Mark(levelBad, "x ") + "  " + check.Name)
+
+			if check.Message != "" {
+				r.Text("      " + r.Dim("reason") + "  " + check.Message)
+			}
+			if check.Recommendation != "" {
+				r.Text("      " + r.Dim("fix") + "     " + check.Recommendation)
+			}
+		}
+
+		r.EndSection()
 
 		// Doctor exists to say whether GitBack can work here. A failed check
 		// means it cannot, which is an error (status 1), not a degraded run.
-		if n := result.Problems(); n > 0 {
-			return fmt.Errorf("doctor found %d problem(s)", n)
+		var failure error
+		if problems > 0 {
+			failure = fmt.Errorf("doctor found %d problem(s)", problems)
 		}
 
-		return nil
+		return r.Verdict(failure, "all checks passed")
 	},
-}
-
-func printDoctorReport(report *doctor.Report) {
-
-	for _, check := range report.Checks {
-
-		if check.Success {
-			fmt.Printf("[OK]   %s\n", check.Name)
-			continue
-		}
-
-		fmt.Printf("[FAIL] %s\n", check.Name)
-
-		if check.Message != "" {
-			fmt.Printf("       Reason: %s\n", check.Message)
-		}
-
-		if check.Recommendation != "" {
-			fmt.Printf("       Recommendation: %s\n", check.Recommendation)
-		}
-	}
 }

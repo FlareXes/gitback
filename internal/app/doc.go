@@ -10,7 +10,7 @@
 //
 // Two rules keep the layers honest:
 //
-//   - app never prints. Progress lines go to the domain.Progress it was
+//   - app never prints. Progress events go to the domain.Progress it was
 //     opened with; results and errors are returned. Whoever calls app
 //     decides how to show them.
 //   - app never parses flags or reads os.Args. Everything a command needs

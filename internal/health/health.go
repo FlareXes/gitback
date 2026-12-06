@@ -248,20 +248,54 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 // nothing fails. Comparing the last sync and the newest complete snapshot
 // with the clock is the only way to see it.
 //
-// health.max_sync_age_hours and health.max_snapshot_age_hours are separate
-// because the two often run on different schedules; 0 turns a check off.
+// The ages go into the report whatever the limits are, so a person can see
+// them even with a check turned off. health.max_sync_age_hours and
+// health.max_snapshot_age_hours are separate because the two often run on
+// different schedules; 0 turns a check off.
 func populateFreshness(cfg *config.Config, report *HealthReport, now time.Time) {
-	populateSyncFreshness(cfg, report, now)
-	populateSnapshotFreshness(cfg, report, now)
+	populateAges(report, now)
+	checkSyncFreshness(cfg, report)
+	checkSnapshotFreshness(cfg, report)
 }
 
-func populateSyncFreshness(cfg *config.Config, report *HealthReport, now time.Time) {
+// populateAges records how long ago the last sync finished and the newest
+// complete snapshot was taken. An age stays unset when there is nothing to
+// measure or the time cannot be read.
+//
+// Snapshots are judged by the UTC stamp in the file name rather than the
+// file's modification time, because copying or restoring a file changes its
+// mtime and not its name.
+func populateAges(report *HealthReport, now time.Time) {
+
+	if report.Sync.CompletedAt != "" {
+		if finished, err := time.Parse(time.RFC3339, report.Sync.CompletedAt); err == nil {
+			report.Sync.AgeSeconds = ageSeconds(now.Sub(finished))
+		}
+	}
+
+	if report.Snapshots.LatestComplete != "" {
+		stamp := strings.TrimSuffix(report.Snapshots.LatestComplete, ".tar.zst")
+
+		// A *.tar.zst somebody else put there has no stamp. Not ours to judge.
+		if taken, err := domain.ParseFileStamp(stamp); err == nil {
+			report.Snapshots.AgeSeconds = ageSeconds(now.Sub(taken))
+		}
+	}
+}
+
+func ageSeconds(d time.Duration) *int64 {
+	seconds := int64(d / time.Second)
+	return &seconds
+}
+
+func checkSyncFreshness(cfg *config.Config, report *HealthReport) {
 
 	if cfg.Health.MaxSyncAgeHours <= 0 {
 		return
 	}
 
 	limit := time.Duration(cfg.Health.MaxSyncAgeHours) * time.Hour
+	report.Sync.LimitHours = cfg.Health.MaxSyncAgeHours
 
 	// With no recorded time there is nothing to age; the "no mirrors" check
 	// already reports that case.
@@ -269,20 +303,21 @@ func populateSyncFreshness(cfg *config.Config, report *HealthReport, now time.Ti
 		return
 	}
 
-	finished, err := time.Parse(time.RFC3339, report.Sync.CompletedAt)
-
-	switch {
-	case err != nil:
+	if report.Sync.AgeSeconds == nil {
 		report.Warnings = append(
 			report.Warnings,
-			fmt.Sprintf("could not read the time of the last sync: %v", err),
+			fmt.Sprintf("could not read the time of the last sync: %q", report.Sync.CompletedAt),
 		)
+		return
+	}
 
-	case now.Sub(finished) > limit:
+	age := time.Duration(*report.Sync.AgeSeconds) * time.Second
+
+	if age > limit {
 		report.Sync.Stale = true
 		report.Warnings = append(
 			report.Warnings,
-			fmt.Sprintf("last sync finished %s ago (limit %s)", formatAge(now.Sub(finished)), formatAge(limit)),
+			fmt.Sprintf("last sync finished %s ago (limit %s)", formatAge(age), formatAge(limit)),
 		)
 		report.Recommendations = append(
 			report.Recommendations,
@@ -291,16 +326,14 @@ func populateSyncFreshness(cfg *config.Config, report *HealthReport, now time.Ti
 	}
 }
 
-// populateSnapshotFreshness judges snapshots by the UTC stamp in the file
-// name rather than the file's modification time, because copying or
-// restoring a file changes its mtime and not its name.
-func populateSnapshotFreshness(cfg *config.Config, report *HealthReport, now time.Time) {
+func checkSnapshotFreshness(cfg *config.Config, report *HealthReport) {
 
 	if cfg.Health.MaxSnapshotAgeHours <= 0 {
 		return
 	}
 
 	limit := time.Duration(cfg.Health.MaxSnapshotAgeHours) * time.Hour
+	report.Snapshots.LimitHours = cfg.Health.MaxSnapshotAgeHours
 
 	// None at all is covered by "consider creating a snapshot".
 	if report.Snapshots.Count == 0 {
@@ -317,19 +350,17 @@ func populateSnapshotFreshness(cfg *config.Config, report *HealthReport, now tim
 		return
 	}
 
-	stamp := strings.TrimSuffix(report.Snapshots.LatestComplete, ".tar.zst")
-
-	taken, err := domain.ParseFileStamp(stamp)
-	if err != nil {
-		// A *.tar.zst somebody else put there. Not ours to judge.
+	if report.Snapshots.AgeSeconds == nil {
 		return
 	}
 
-	if now.Sub(taken) > limit {
+	age := time.Duration(*report.Snapshots.AgeSeconds) * time.Second
+
+	if age > limit {
 		report.Snapshots.Stale = true
 		report.Warnings = append(
 			report.Warnings,
-			fmt.Sprintf("newest complete snapshot is %s old (limit %s)", formatAge(now.Sub(taken)), formatAge(limit)),
+			fmt.Sprintf("newest complete snapshot is %s old (limit %s)", formatAge(age), formatAge(limit)),
 		)
 		report.Recommendations = append(
 			report.Recommendations,
@@ -426,8 +457,10 @@ func populateWarnings(cfg *config.Config, report *HealthReport) {
 	}
 
 	// Disk space
-	for _, disk := range report.Disks {
+	for i := range report.Disks {
+		disk := &report.Disks[i]
 		if disk.FreePercent < cfg.Health.MinimumFreeDiskPercent {
+			disk.Low = true
 			report.Warnings = append(
 				report.Warnings,
 				fmt.Sprintf(

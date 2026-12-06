@@ -70,17 +70,17 @@ func TestSyncStats_describe(t *testing.T) {
 	s.updated.Store(2)
 	s.unchanged.Store(4)
 
-	if got, want := s.describe(), "1 cloned, 2 updated, 4 unchanged"; got != want {
+	if got, want := s.describe(), "1 cloned · 2 updated · 4 unchanged"; got != want {
 		t.Errorf("describe() = %q, want %q", got, want)
 	}
 
 	s.recovered.Store(1)
-	if got, want := s.describe(), "1 cloned, 2 updated, 4 unchanged, 1 recovered from corruption"; got != want {
+	if got, want := s.describe(), "1 cloned · 2 updated · 4 unchanged · 1 recovered from corruption"; got != want {
 		t.Errorf("describe() = %q, want %q", got, want)
 	}
 
 	s.reset()
-	if got, want := s.describe(), "0 cloned, 0 updated, 0 unchanged"; got != want {
+	if got, want := s.describe(), "0 cloned · 0 updated · 0 unchanged"; got != want {
 		t.Errorf("after reset describe() = %q, want %q", got, want)
 	}
 }

@@ -65,6 +65,10 @@ type Outcome struct {
 type PartialError struct {
 	// Summary is the whole message, e.g. "sync finished: 3 mirrors failed".
 	Summary string
+
+	// Failed is how many mirrors failed, when the operation knows. The
+	// command line uses it for its closing line instead of counting again.
+	Failed int
 }
 
 func (e *PartialError) Error() string { return e.Summary }

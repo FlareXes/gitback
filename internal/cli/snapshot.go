@@ -14,7 +14,7 @@ var snapshotCmd = &cobra.Command{
 	Short: "Create mirror snapshot",
 
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return workflow(func(ctx context.Context, a *app.App) error {
+		return workflow("snapshot", "snapshot saved", func(ctx context.Context, a *app.App) error {
 			return a.Snapshot(ctx, snapshotForce)
 		})
 	},

@@ -394,3 +394,64 @@ func TestCreate_logsSizeIntegrityTestAndDigest(t *testing.T) {
 		t.Errorf("summary does not carry the checksum file's digest %s: %s", digest, summary)
 	}
 }
+
+// A snapshot reports its stage: opened, the file it wrote, and a one-line
+// result that says it was verified.
+func TestCreate_reportsItsStage(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	// A stand-in zstd that copies, as in the owner-only test above.
+	shim := t.TempDir()
+	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var events []domain.Event
+	progress := func(e domain.Event) { events = append(events, e) }
+
+	if err := New(&cfg, paths, nil, progress).Create(context.Background(), false); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	var started, finished int
+	var note, result string
+	for _, e := range events {
+		switch e.Kind {
+		case domain.EventStageStarted:
+			if e.Stage == domain.StageSnapshot {
+				started++
+			}
+		case domain.EventNote:
+			note = e.Text
+		case domain.EventStageFinished:
+			finished++
+			result = e.Text
+		}
+	}
+
+	if started != 1 || finished != 1 {
+		t.Fatalf("stage started %d times and finished %d times, want once each", started, finished)
+	}
+	if !strings.HasSuffix(note, ".tar.zst") {
+		t.Errorf("the note should name the archive, got %q", note)
+	}
+	if !strings.HasSuffix(result, " · verified") {
+		t.Errorf("the result should say it was verified, got %q", result)
+	}
+}

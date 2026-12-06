@@ -245,6 +245,26 @@ func TestFreshness(t *testing.T) {
 		}
 	})
 
+	t.Run("the ages are reported, even with the checks off", func(t *testing.T) {
+		for _, limit := range []int{48, 0} {
+			r := freshnessFixture(t, limit, now, hoursAgo(5), snap(6))
+
+			if r.Sync.AgeSeconds == nil || *r.Sync.AgeSeconds != 5*3600 {
+				t.Errorf("limit %d: sync age = %v, want %d seconds", limit, r.Sync.AgeSeconds, 5*3600)
+			}
+			if r.Snapshots.AgeSeconds == nil || *r.Snapshots.AgeSeconds != 6*3600 {
+				t.Errorf("limit %d: snapshot age = %v, want %d seconds", limit, r.Snapshots.AgeSeconds, 6*3600)
+			}
+		}
+	})
+
+	t.Run("a snapshot with no stamp has no age", func(t *testing.T) {
+		r := freshnessFixture(t, 48, now, hoursAgo(1), "my-own-copy.tar.zst")
+		if r.Snapshots.AgeSeconds != nil {
+			t.Errorf("age = %d for a file whose name is not a snapshot stamp", *r.Snapshots.AgeSeconds)
+		}
+	})
+
 	t.Run("a tar.zst that is not ours is not judged", func(t *testing.T) {
 		r := freshnessFixture(t, 48, now, hoursAgo(1), "my-own-copy.tar.zst")
 		if r.Snapshots.Stale {

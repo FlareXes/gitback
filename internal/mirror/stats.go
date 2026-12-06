@@ -27,7 +27,7 @@ func (s *syncStats) reset() {
 	s.recovered.Store(0)
 }
 
-// describe is the one-line summary for a person: "1 cloned, 2 updated, 4
+// describe is the one-line summary for a person: "1 cloned · 2 updated · 4
 // unchanged". Recovered mirrors are mentioned only when there were any,
 // because they deserve to stand out.
 func (s *syncStats) describe() string {
@@ -42,5 +42,5 @@ func (s *syncStats) describe() string {
 		parts = append(parts, fmt.Sprintf("%d recovered from corruption", n))
 	}
 
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, " · ")
 }

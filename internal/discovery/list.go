@@ -104,7 +104,7 @@ func (c *Client) discoverKind(ctx context.Context, kind domain.Kind) (DiscoverRe
 
 		page := next + 1
 
-		c.progress.Linef("Fetching %-14s(page %d)", resource, page)
+		c.progress.Working(fmt.Sprintf("fetching %s, page %d", resource, page))
 
 		pageCtx, cancel := context.WithTimeout(ctx, c.pageTimeout)
 		urls, resp, err := fetch(pageCtx, next)
@@ -181,8 +181,8 @@ func (c *Client) warnIfTokenExpiring(resp *github.Response) {
 		days = 0
 	}
 
-	c.progress.Linef(
-		"[WARN] GitHub token %s. Run `gitback init --force` with a new token.",
+	c.progress.Warnf(
+		"GitHub token %s. Run `gitback init --force` with a new token.",
 		ghauth.DescribeExpiry(expiresAt, now),
 	)
 

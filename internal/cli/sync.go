@@ -11,7 +11,7 @@ var syncCmd = &cobra.Command{
 	Use:   "sync",
 	Short: "Sync repository mirrors",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return workflow(func(ctx context.Context, a *app.App) error {
+		return workflow("sync", "sync complete", func(ctx context.Context, a *app.App) error {
 			return a.Sync(ctx)
 		})
 	},

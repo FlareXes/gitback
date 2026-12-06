@@ -98,6 +98,8 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	e.stats.reset()
 
+	e.progress.StageStarted(domain.StageSync)
+
 	syncStartedAt := time.Now()
 
 	// Decide what to sync first. Any problem with the inventories ends the
@@ -109,14 +111,7 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	repositories, gists := e.syncAll(ctx, repos)
 
-	reportSyncSummary(e.progress, "Repositories", repositories)
-
-	if e.cfg.GitHub.BackupGists {
-		reportSyncSummary(e.progress, "Gists", gists)
-	}
-
-	e.progress.Line("")
-	e.progress.Linef("Changes: %s", e.stats.describe())
+	e.progress.StageFinished(domain.StageSync, e.syncResult(repositories, gists))
 
 	syncCompletedAt := time.Now()
 
@@ -155,18 +150,27 @@ func (e *Engine) Sync(parent context.Context) error {
 	_, _, gistFailed := summarizeOutcomes(gists)
 	if failed := repoFailed + gistFailed; failed > 0 {
 		return &domain.PartialError{
-			Summary: fmt.Sprintf("sync finished but %d %s failed; run `gitback health` for details", failed, plural(failed, "mirror", "mirrors")),
+			Summary: fmt.Sprintf("sync finished but %s failed; run `gitback health` for details", domain.Count(failed, "mirror", "mirrors")),
+			Failed:  failed,
 		}
 	}
 
 	return nil
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
+// syncResult is the one-line summary of a sync for the person:
+// "78 mirrors · 1 cloned · 2 updated · 74 unchanged · 1 failed".
+func (e *Engine) syncResult(repositories, gists []domain.Outcome) string {
+
+	_, _, repoFailed := summarizeOutcomes(repositories)
+	_, _, gistFailed := summarizeOutcomes(gists)
+
+	return fmt.Sprintf(
+		"%s · %s · %d failed",
+		domain.Count(len(repositories)+len(gists), "mirror", "mirrors"),
+		e.stats.describe(),
+		repoFailed+gistFailed,
+	)
 }
 
 func (e *Engine) logSyncSummary(

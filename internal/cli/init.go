@@ -52,7 +52,7 @@ init won't prompt, and nothing is written to the token file.`,
 			Token: func() (string, error) {
 				return resolveInitToken(initUseEnvToken, bufio.NewReader(os.Stdin), int(os.Stdin.Fd()))
 			},
-		}, printLine)
+		}, printWarning)
 		if err != nil {
 			return err
 		}

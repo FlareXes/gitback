@@ -14,7 +14,7 @@ var runCmd = &cobra.Command{
 		// The signal-wired context means Ctrl+C or a systemd stop
 		// interrupts an in-flight discover/sync/snapshot step instead of
 		// being ignored.
-		return workflow(func(ctx context.Context, a *app.App) error {
+		return workflow("run", "backup complete", func(ctx context.Context, a *app.App) error {
 			return a.Run(ctx)
 		})
 	},

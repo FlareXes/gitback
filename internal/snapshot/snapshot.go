@@ -45,6 +45,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	start := time.Now()
 
+	e.progress.StageStarted(domain.StageSnapshot)
+
 	// Verify dependencies before doing anything.
 	if err := e.verifyDependencies(); err != nil {
 
@@ -58,7 +60,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	partial := false
 
 	// Verify mirror state
-	e.progress.Line("[1/5] Verifying mirrors")
+	e.progress.Working("verifying mirrors")
 	unhealthy := 0
 	if err := e.verifyMirrors(); err != nil {
 
@@ -139,7 +141,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Create tar archive.
 	e.logger.Emit(logging.Events.Snapshot.ArchiveStarted)
 
-	e.progress.Line("[2/5] Creating archive")
+	e.progress.Working("creating archive")
 
 	if err := e.createTar(ctx, tarFile); err != nil {
 		return err
@@ -154,7 +156,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Compress archive.
 	e.logger.Emit(logging.Events.Snapshot.CompressionStarted)
 
-	e.progress.Line("[3/5] Compressing archive")
+	e.progress.Working("compressing archive")
 
 	if err := e.compress(ctx, tarFile, archiveFile); err != nil {
 		return err
@@ -188,7 +190,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Generate checksum.
 	e.logger.Emit(logging.Events.Snapshot.ChecksumStarted)
 
-	e.progress.Line("[4/5] Generating checksum")
+	e.progress.Working("generating checksum")
 
 	digest, err := e.sha256(archiveFile, checksumFile)
 	if err != nil {
@@ -208,21 +210,25 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Apply retention policy. A partial snapshot never prunes: deleting
 	// good snapshots to make room for an incomplete one is the wrong trade.
 	if partial {
-		e.progress.Line("[5/5] Retention skipped (snapshot is partial)")
+		e.progress.Working("retention skipped (snapshot is partial)")
 	} else {
-		e.progress.Line("[5/5] Applying retention policy")
+		e.progress.Working("applying retention policy")
 		if err := ApplyRetention(e.cfg, e.logger); err != nil {
 			e.logger.Emit(logging.Events.Snapshot.RetentionFailed, logging.WithError(err))
 		}
 	}
 
-	e.progress.Line("")
 	size := domain.FormatBytes(archiveSize)
 
+	e.progress.Note(archiveFile)
+
 	if partial {
-		e.progress.Linef("Partial snapshot saved at %s (%s, some mirrors failed)", archiveFile, size)
+		e.progress.StageFinished(domain.StageSnapshot, fmt.Sprintf(
+			"%s · verified · partial, %s failed",
+			size, domain.Count(unhealthy, "mirror", "mirrors"),
+		))
 	} else {
-		e.progress.Linef("Snapshot saved at %s (%s)", archiveFile, size)
+		e.progress.StageFinished(domain.StageSnapshot, size+" · verified")
 	}
 
 	e.logger.Emit(
@@ -241,6 +247,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	if partial {
 		return &domain.PartialError{
 			Summary: fmt.Sprintf("partial snapshot created: %d mirror(s) were failing", unhealthy),
+			Failed:  unhealthy,
 		}
 	}
 

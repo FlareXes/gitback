@@ -16,38 +16,9 @@ import (
 	"github.com/flarexes/gitback/internal/logging"
 )
 
-// reportSyncSummary tells the person how many mirrors of one kind synced.
-func reportSyncSummary(progress domain.Progress, label string, outcomes []domain.Outcome) {
-
-	var failed []string
-	var healthy int
-
-	for _, outcome := range outcomes {
-
-		if outcome.LastSuccess {
-			healthy++
-			continue
-		}
-
-		failed = append(failed, outcome.Key)
-	}
-
-	progress.Line("")
-	progress.Line(label)
-
-	progress.Linef("  Total:   %d", len(outcomes))
-	progress.Linef("  Healthy: %d", healthy)
-	progress.Linef("  Failed:  %d", len(failed))
-
-	if len(failed) > 0 {
-
-		progress.Line("")
-		progress.Line("  Failed:")
-
-		for _, key := range failed {
-			progress.Linef("    - %s", key)
-		}
-	}
+// reportChange tells the person that a mirror got new data.
+func (e *Engine) reportChange(repo domain.Repo, change string) {
+	e.progress.Emit(domain.Event{Kind: domain.EventMirrorChanged, Subject: repo.Key(), Text: change})
 }
 
 // mirrorPath is the absolute path of repo's mirror: the mirror root plus
@@ -230,8 +201,10 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 	if changed {
 		e.stats.updated.Add(1)
+		e.reportChange(repo, domain.ChangeUpdated)
 	} else {
 		e.stats.unchanged.Add(1)
+		e.progress.Emit(domain.Event{Kind: domain.EventMirrorUnchanged, Subject: repo.Key()})
 	}
 
 	e.logger.Emit(
@@ -287,6 +260,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 		err := e.cloneMirror(ctx, repo)
 		if err == nil {
 			e.stats.cloned.Add(1)
+			e.reportChange(repo, domain.ChangeCloned)
 		}
 		return err
 	}
@@ -342,6 +316,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 
 			e.logger.Emit(logging.Events.Mirror.RecoverySucceeded, logging.WithRepo(repo))
 			e.stats.recovered.Add(1)
+			e.reportChange(repo, domain.ChangeRecovered)
 
 			return nil
 		}
