@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/flarexes/gitback/internal/domain"
@@ -34,15 +35,29 @@ func (c *Client) fetcher(kind domain.Kind) fetchPage {
 	return c.fetchRepositoryPage
 }
 
-func (c *Client) fetchRepositoryPage(ctx context.Context, next int) ([]string, *github.Response, error) {
-
-	opt := &github.RepositoryListByAuthenticatedUserOptions{
-		Visibility: "all",
+// repositoryListOptions builds the request for one page of repositories.
+//
+// GitHub's default for `affiliation` is all three kinds at once (owned,
+// collaborator, organization member), which is why a bare listing returns
+// other people's and other organizations' repositories as well as yours.
+// GitBack always sends the configured value, so what is backed up is
+// what the config says and not whatever GitHub's default happens to be.
+// `visibility` stays "all" (public and private); GitHub rejects mixing
+// `type` with either, so `type` is left out.
+func repositoryListOptions(affiliation []string, next int) *github.RepositoryListByAuthenticatedUserOptions {
+	return &github.RepositoryListByAuthenticatedUserOptions{
+		Visibility:  "all",
+		Affiliation: strings.Join(affiliation, ","),
 		ListOptions: github.ListOptions{
 			Page:    next,
 			PerPage: 100,
 		},
 	}
+}
+
+func (c *Client) fetchRepositoryPage(ctx context.Context, next int) ([]string, *github.Response, error) {
+
+	opt := repositoryListOptions(c.cfg.GitHub.Affiliation, next)
 
 	repos, resp, err := c.api.Repositories.ListByAuthenticatedUser(ctx, opt)
 
@@ -89,7 +104,7 @@ func (c *Client) discoverKind(ctx context.Context, kind domain.Kind) (DiscoverRe
 
 		page := next + 1
 
-		c.progress.Linef("Fetching %-14s(page %d)", resource, page)
+		c.progress.Working(fmt.Sprintf("fetching %s, page %d", resource, page))
 
 		pageCtx, cancel := context.WithTimeout(ctx, c.pageTimeout)
 		urls, resp, err := fetch(pageCtx, next)
@@ -166,8 +181,8 @@ func (c *Client) warnIfTokenExpiring(resp *github.Response) {
 		days = 0
 	}
 
-	c.progress.Linef(
-		"[WARN] GitHub token %s. Run `gitback init --force` with a new token.",
+	c.progress.Warnf(
+		"GitHub token %s. Run `gitback init --force` with a new token.",
 		ghauth.DescribeExpiry(expiresAt, now),
 	)
 

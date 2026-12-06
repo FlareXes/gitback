@@ -2,29 +2,123 @@ package domain
 
 import "fmt"
 
-// Progress receives the human-readable lines a long operation reports while
-// it works ("[REPO] alice/utils", "[2/5] Creating archive", a summary).
-// These are for the person at the terminal; they are separate from the log
+// Stage names a part of a workflow that the person sees as one block of
+// output. A command runs one stage (sync) or several (run).
+type Stage string
+
+const (
+	StageDiscover Stage = "Discover"
+	StageSync     Stage = "Sync"
+	StageSnapshot Stage = "Snapshot"
+)
+
+// EventKind says what an Event is.
+type EventKind int
+
+const (
+	// EventStageStarted opens a stage. Stage is set.
+	EventStageStarted EventKind = iota + 1
+
+	// EventStageFinished closes a stage. Text is its one-line result,
+	// e.g. "75 repositories · 3 gists".
+	EventStageFinished
+
+	// EventNote is one extra line inside the open stage. Text is set.
+	EventNote
+
+	// EventWarning is something the person should see but that did not stop
+	// the work. Text is set.
+	EventWarning
+
+	// EventWorking says what is happening right now. It is transient: a
+	// terminal may show it on one line that the next event replaces, and
+	// output that is not a terminal keeps it only when asked to be verbose.
+	// Text is set; Done and Total may be too.
+	EventWorking
+
+	// EventMirrorChanged says a mirror got new data. Subject is the mirror,
+	// Text one of the Change* values.
+	EventMirrorChanged
+
+	// EventMirrorUnchanged says a mirror was already current. Subject is set.
+	// It is shown only when the person asks for everything.
+	EventMirrorUnchanged
+
+	// EventMirrorFailed says a mirror could not be synced. Subject is the
+	// mirror, Cause the category when known, Text the error message.
+	EventMirrorFailed
+)
+
+// What happened to a mirror that changed (Event.Text of EventMirrorChanged).
+const (
+	ChangeCloned    = "cloned"
+	ChangeUpdated   = "updated"
+	ChangeRecovered = "recovered from corruption"
+)
+
+// Event is one thing a long operation tells the person about. Libraries
+// build Events; only the command-line layer decides how they look.
+type Event struct {
+	Kind    EventKind
+	Stage   Stage
+	Subject string
+	Text    string
+	Cause   Cause
+
+	// Done and Total are a count for EventWorking ("23 of 78").
+	Done, Total int
+}
+
+// Progress receives the Events a long operation reports while it works.
+// They are for the person at the terminal; they are separate from the log
 // (which is for machines) and from results (which are returned).
 //
 // Libraries never print. They are given a Progress and call it, and the
-// command-line layer decides what to do with the lines. A nil Progress
+// command-line layer decides what to do with the events. A nil Progress
 // discards them, so a library can always be used without one (in tests, or
 // from a program that wants silence).
 //
-// A line has no trailing newline. An empty line is a blank line.
-type Progress func(line string)
+// A Progress may be called from several goroutines at once and must be safe
+// for that.
+type Progress func(Event)
 
-// Line reports one line.
-func (p Progress) Line(line string) {
+// Emit reports one event.
+func (p Progress) Emit(e Event) {
 	if p != nil {
-		p(line)
+		p(e)
 	}
 }
 
-// Linef reports one formatted line.
-func (p Progress) Linef(format string, args ...any) {
-	if p != nil {
-		p(fmt.Sprintf(format, args...))
+// StageStarted opens a stage.
+func (p Progress) StageStarted(stage Stage) {
+	p.Emit(Event{Kind: EventStageStarted, Stage: stage})
+}
+
+// StageFinished closes a stage with its one-line result.
+func (p Progress) StageFinished(stage Stage, result string) {
+	p.Emit(Event{Kind: EventStageFinished, Stage: stage, Text: result})
+}
+
+// Note reports one extra line inside the open stage.
+func (p Progress) Note(text string) {
+	p.Emit(Event{Kind: EventNote, Text: text})
+}
+
+// Warnf reports a warning.
+func (p Progress) Warnf(format string, args ...any) {
+	p.Emit(Event{Kind: EventWarning, Text: fmt.Sprintf(format, args...)})
+}
+
+// Working reports what is happening right now.
+func (p Progress) Working(text string) {
+	p.Emit(Event{Kind: EventWorking, Text: text})
+}
+
+// Count writes n with the right form of a noun: "1 repository",
+// "3 repositories".
+func Count(n int, one, many string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, one)
 	}
+	return fmt.Sprintf("%d %s", n, many)
 }

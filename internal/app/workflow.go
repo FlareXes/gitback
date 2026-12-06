@@ -11,6 +11,7 @@ import (
 	"github.com/flarexes/gitback/internal/mirror"
 	"github.com/flarexes/gitback/internal/snapshot"
 	"github.com/flarexes/gitback/internal/store"
+	"github.com/flarexes/gitback/internal/version"
 )
 
 // This file holds the four workflow operations. Each public one follows the
@@ -23,7 +24,7 @@ import (
 
 // Run is the whole backup: discover, sync, then a forced snapshot.
 func (a *App) Run(ctx context.Context) error {
-	return a.withLock(func() error {
+	return a.withLock("run", func() error {
 		// Refuse up front rather than after discovery has run.
 		if err := a.claimStorage(); err != nil {
 			return err
@@ -62,23 +63,38 @@ func (a *App) Run(ctx context.Context) error {
 
 // Discover refreshes the repository and gist inventories from GitHub.
 func (a *App) Discover(ctx context.Context) error {
-	return a.withLock(func() error { return a.discover(ctx) })
+	return a.withLock("discover", func() error { return a.discover(ctx) })
 }
 
 // Sync updates every mirror to match its inventory.
 func (a *App) Sync(ctx context.Context) error {
-	return a.withLock(func() error { return a.sync(ctx) })
+	return a.withLock("sync", func() error { return a.sync(ctx) })
 }
 
 // Snapshot archives the mirrors. With force it carries on when the health
 // checks find failed mirrors; without it, it stops.
 func (a *App) Snapshot(ctx context.Context, force bool) error {
-	return a.withLock(func() error { return a.snapshot(ctx, force) })
+	return a.withLock("snapshot", func() error { return a.snapshot(ctx, force) })
 }
 
 // withLock runs fn while holding the installation's lock, so two GitBack
 // processes never work on the same files at once.
-func (a *App) withLock(fn func() error) error {
+//
+// It first logs run.started with the command's name and the build's
+// version. That comes before the lock on purpose: an attempt that is then
+// refused because another run holds the lock should still show up in the
+// log as an attempt, and every other entry of the invocation follows it
+// under the same run_id.
+func (a *App) withLock(command string, fn func() error) error {
+
+	a.Logger.Emit(
+		logging.Events.Run.Started,
+		logging.WithDetails(map[string]any{
+			"command": command,
+			"version": version.Get(),
+		}),
+	)
+
 	locker := store.NewLocker(a.Paths.LockFile)
 
 	unlock, err := locker.Acquire()

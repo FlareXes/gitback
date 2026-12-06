@@ -54,6 +54,12 @@ func init() {
 		"keep all GitBack data (config, state, mirrors, snapshots, logs) under `DIR` (env: GITBACK_HOME)",
 	)
 
+	// No shorthand: -v is already --version on the root command.
+	rootCmd.PersistentFlags().BoolVar(
+		&verboseFlag, "verbose", false,
+		"show every mirror while syncing, not only the ones that changed or failed",
+	)
+
 	rootCmd.AddGroup(
 		&cobra.Group{ID: groupSetup, Title: "Setup Commands:"},
 		&cobra.Group{ID: groupWorkflow, Title: "Workflow Commands:"},

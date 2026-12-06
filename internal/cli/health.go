@@ -19,11 +19,25 @@ var healthCmd = &cobra.Command{
 	Short: "Show GitBack health report",
 
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return withApp(func(a *app.App) error {
+
+		r := newRail("health", verboseFlag)
+
+		// --json is for programs: no rail, and warnings from opening the
+		// installation go to the plain warning line.
+		progress := r.Handle
+		if healthJSON {
+			progress = printWarning
+		}
+
+		return withApp(progress, func(a *app.App) error {
 			report, err := a.Health()
 			if err != nil {
 				return err
 			}
+
+			// Exit status 2 when the report found problems, so cron and
+			// systemd can alert on it.
+			result := app.HealthResult(report)
 
 			if healthJSON {
 				encoder := json.NewEncoder(os.Stdout)
@@ -31,13 +45,13 @@ var healthCmd = &cobra.Command{
 				if err := encoder.Encode(report); err != nil {
 					return err
 				}
-			} else {
-				printHealthReport(report)
+				return result
 			}
 
-			// Exit status 2 when the report found problems, so cron and
-			// systemd can alert on it.
-			return app.HealthResult(report)
+			r.Header()
+			printHealthReport(r, report)
+
+			return markReported(result)
 		})
 	},
 }

@@ -75,9 +75,10 @@ func classifyFsckFailure(err error, output string) error {
 	return fmt.Errorf("%w: %s", ErrMirrorCorrupt, detail)
 }
 
-func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
+func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 
 	target := e.mirrorPath(repo)
+	started := e.now()
 	e.logger.Emit(logging.Events.Mirror.FsckStarted, logging.WithRepo(repo))
 
 	ctx, cancel := e.withGitTimeout(ctx)
@@ -103,17 +104,22 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 				logging.Events.Mirror.FsckInterrupted,
 				logging.WithRepo(repo),
 				logging.WithCause(domain.CauseCancelled),
+				logging.WithDuration(e.now().Sub(started)),
 			)
 			return err
 		}
 
 		verdict := classifyFsckFailure(err, string(output))
 
+		// No verdict of "good", so the old one no longer stands.
+		e.fsck.forget(repo.Key())
+
 		if errors.Is(verdict, ErrMirrorUnverifiable) {
 			e.logger.Emit(
 				logging.Events.Mirror.FsckUnverified,
 				logging.WithRepo(repo),
 				logging.WithError(verdict),
+				logging.WithDuration(e.now().Sub(started)),
 			)
 			return verdict
 		}
@@ -123,12 +129,19 @@ func (e *Engine) validateMirror(ctx context.Context, repo domain.Repo) error {
 			logging.WithRepo(repo),
 			logging.WithError(verdict),
 			logging.WithCause(domain.CauseCorruption),
+			logging.WithDuration(e.now().Sub(started)),
 		)
 
 		return verdict
 	}
 
-	e.logger.Emit(logging.Events.Mirror.FsckCompleted, logging.WithRepo(repo))
+	e.fsck.passed(repo.Key(), e.now())
+
+	e.logger.Emit(
+		logging.Events.Mirror.FsckCompleted,
+		logging.WithRepo(repo),
+		logging.WithDuration(e.now().Sub(started)),
+	)
 
 	return nil
 }

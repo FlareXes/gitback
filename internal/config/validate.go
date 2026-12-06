@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -54,6 +55,41 @@ func (c *Config) Validate() error {
 		issues = append(
 			issues,
 			"health.minimum_free_disk_percent must be between 0 and 100",
+		)
+	}
+
+	if c.Sync.FsckIntervalDays < 0 {
+		issues = append(
+			issues,
+			"sync.fsck_interval_days must be >= 0 (0 means check on every sync)",
+		)
+	}
+
+	issues = append(issues, c.affiliationIssues()...)
+
+	if c.Snapshot.KeepLast < 0 {
+		issues = append(issues, "snapshot.keep_last must be >= 0 (0 keeps every snapshot)")
+	}
+
+	if c.Logging.DeleteAfterDays < 0 {
+		issues = append(issues, "logging.delete_after_days must be >= 0 (0 keeps every log file)")
+	}
+
+	if c.Logging.KeepNewestFiles < 0 {
+		issues = append(issues, "logging.keep_newest_files must be >= 0 (0 means no minimum)")
+	}
+
+	if c.Health.MaxSyncAgeHours < 0 {
+		issues = append(
+			issues,
+			"health.max_sync_age_hours must be >= 0 (0 turns the check off)",
+		)
+	}
+
+	if c.Health.MaxSnapshotAgeHours < 0 {
+		issues = append(
+			issues,
+			"health.max_snapshot_age_hours must be >= 0 (0 turns the check off)",
 		)
 	}
 
@@ -147,4 +183,33 @@ func within(parent, child string) bool {
 
 	return rel != "." && rel != ".." &&
 		!strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// affiliationIssues checks github.affiliation. An empty list would make
+// discovery list nothing, so it is refused rather than read as "default".
+func (c *Config) affiliationIssues() []string {
+
+	if len(c.GitHub.Affiliation) == 0 {
+		return []string{
+			"github.affiliation must list at least one of: " + strings.Join(ValidAffiliations, ", "),
+		}
+	}
+
+	var issues []string
+	seen := map[string]bool{}
+
+	for _, a := range c.GitHub.Affiliation {
+		switch {
+		case !slices.Contains(ValidAffiliations, a):
+			issues = append(issues, fmt.Sprintf(
+				"github.affiliation has unknown value %q (valid: %s)",
+				a, strings.Join(ValidAffiliations, ", "),
+			))
+		case seen[a]:
+			issues = append(issues, fmt.Sprintf("github.affiliation lists %q twice", a))
+		}
+		seen[a] = true
+	}
+
+	return issues
 }

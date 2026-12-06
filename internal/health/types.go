@@ -65,6 +65,23 @@ type SnapshotHealth struct {
 	Count  uint64 `json:"count"`
 	Size   int64  `json:"size"`
 	Latest string `json:"latest,omitempty"`
+
+	// LatestComplete is the newest snapshot that is not partial. Freshness
+	// is judged on this one: a partial snapshot is missing mirrors, so it
+	// does not make the backup current.
+	LatestComplete string `json:"latest_complete,omitempty"`
+
+	// Stale is set when LatestComplete is older than
+	// health.max_snapshot_age_hours,
+	// or when snapshots exist but none is complete.
+	Stale bool `json:"stale,omitempty"`
+
+	// LimitHours is health.max_snapshot_age_hours when the check is on.
+	LimitHours int `json:"limit_hours,omitempty"`
+
+	// AgeSeconds is how long ago LatestComplete was taken, from the stamp in
+	// its name. Unset when there is none or the name has no stamp.
+	AgeSeconds *int64 `json:"age_seconds,omitempty"`
 }
 
 type DiskHealth struct {
@@ -73,11 +90,25 @@ type DiskHealth struct {
 	Total       uint64 `json:"total"`
 	FreePercent uint8  `json:"free_percent"`
 	Device      uint64 `json:"-"` // Don't include this field when marshaling to JSON
+
+	// Low is set when FreePercent is below health.minimum_free_disk_percent.
+	Low bool `json:"low,omitempty"`
 }
 
 type SyncHealth struct {
 	StartedAt   string `json:"started_at,omitempty"`
 	CompletedAt string `json:"completed_at,omitempty"`
+
+	// Stale is set when the last sync finished longer ago than
+	// health.max_sync_age_hours.
+	Stale bool `json:"stale,omitempty"`
+
+	// LimitHours is health.max_sync_age_hours when the check is on.
+	LimitHours int `json:"limit_hours,omitempty"`
+
+	// AgeSeconds is how long ago the last sync finished. Unset when no sync
+	// is recorded.
+	AgeSeconds *int64 `json:"age_seconds,omitempty"`
 }
 
 type RetentionHealth struct {

@@ -10,6 +10,7 @@
 // quietly run on settings nobody chose. The token is not part of Config; it
 // comes from GITBACK_TOKEN or the token file (ReadToken).
 //
-// viper, the TOML reader, is used only in this package. example.toml is the
-// annotated reference printed by `gitback config example`.
+// viper, the TOML reader, is used only in this package. config.toml.tmpl is
+// the short, commented file `gitback init` writes; example.toml is the longer
+// reference printed by `gitback config example`.
 package config

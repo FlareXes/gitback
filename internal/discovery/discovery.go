@@ -16,6 +16,8 @@ type DiscoverResult struct {
 
 func (c *Client) Discover(ctx context.Context) error {
 
+	c.progress.StageStarted(domain.StageDiscover)
+
 	repoCount, err := c.discoverAndSave(ctx, domain.KindRepository)
 	if err != nil {
 		return err
@@ -31,12 +33,11 @@ func (c *Client) Discover(ctx context.Context) error {
 		}
 	}
 
-	c.progress.Line("")
-	c.progress.Linef("Repository:  %d", repoCount)
-
+	result := domain.Count(repoCount, "repository", "repositories")
 	if c.cfg.GitHub.BackupGists {
-		c.progress.Linef("Gist:        %d", gistCount)
+		result += " · " + domain.Count(gistCount, "gist", "gists")
 	}
+	c.progress.StageFinished(domain.StageDiscover, result)
 
 	c.logger.Emit(
 		logging.Events.GitHub.DiscoverySummary,
@@ -84,7 +85,7 @@ func (c *Client) logDiscovery(
 ) {
 
 	c.logger.Emit(
-		logging.Events.GitHub.InventoryLoaded,
+		logging.Events.Inventory.Written,
 		logging.WithDetails(map[string]any{
 			"resource": resource,
 			"count":    count,

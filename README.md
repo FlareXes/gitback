@@ -8,6 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/FlareXes/gitback)](https://github.com/FlareXes/gitback/releases)
 [![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8)](go.mod)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/FlareXes/gitback)
 
 </div>
 
@@ -33,6 +34,30 @@ gitback doctor    # check that this machine is ready
 gitback run       # discover → sync → snapshot
 gitback health    # see how your backups are doing
 ```
+
+Every command prints the same layout, with one block per stage and a closing line that carries the verdict and the exit status:
+
+```text
+gitback 0.7.0 · run                        2026-12-05 10:02 +01:00
+│
+├─ Discover
+│    75 repositories · 3 gists                                1.8s
+│
+├─ Sync
+│    + owner/new-tool  cloned
+│    x owner/big-repo  git ran out of time
+│      error  git clone: timed out after 3m0s
+│      fix    raise sync.git_timeout_minutes, or set it to 0 for no limit
+│    78 mirrors · 1 cloned · 76 unchanged · 1 failed           3m 04s
+│
+├─ Snapshot
+│    /home/you/.local/share/gitback/snapshots/2026-12-05T10-02-11Z.partial.tar.zst
+│    211.0 MiB · verified · partial, 1 mirror failed          4.0s
+│
+╰─ PARTIAL  1 mirror failed; run `gitback health` for details  3m 11s · exit 2
+```
+
+Only mirrors that changed or failed get a line; add `--verbose` to see every one. Colour is used on a terminal and never when `NO_COLOR` is set.
 
 GitBack only reads from GitHub, so give its token read access only:
 
@@ -73,19 +98,24 @@ Each step is also a command of its own. One failed repository never stops the ot
 
 ## Configuration
 
-`gitback init` writes `~/.config/gitback/config.toml`. These are the settings most people change; `gitback config example` prints all of them, explained.
+`gitback init` writes `~/.config/gitback/config.toml` with every setting explained in comments: what it does, the values it accepts and its default. These are the ones most people change; `gitback config example` prints a longer reference.
 
 ```toml
 [github]
 backup_gists = true        # also back up gists
+affiliation = ["owner"]    # whose repos: "owner", "collaborator", "organization_member"
 
 [snapshot]
-retention = 0              # 0 = keep every snapshot, N = keep the N newest
+keep_last = 0              # 0 = keep every snapshot, N = keep the N newest
 
 [sync]
 workers = 3                # parallel clone/update jobs
 prune = false              # true = also delete branches and tags deleted on GitHub
 git_timeout_minutes = 0    # kill a git command after this long; 0 = no limit
+
+[health]
+max_sync_age_hours = 48      # `health` warns if the last sync is older than this; 0 = off
+max_snapshot_age_hours = 48  # same for the newest complete snapshot; 0 = off
 ```
 
 An unrecognised setting is an error, so a typo can never be silently ignored.

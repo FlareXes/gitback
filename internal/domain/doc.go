@@ -20,7 +20,8 @@
 // HumanDate for messages.
 //
 // Results and progress. Outcome is the per-repository result of a sync, with
-// a Cause from a small fixed list so machines can group failures. Progress is
-// how long operations tell the terminal what they are doing without printing
+// a Cause from a small fixed list so machines can group failures. Progress takes
+// the typed Events (a stage started, a mirror cloned or failed) through which
+// long operations tell the terminal what they are doing without printing
 // themselves.
 package domain

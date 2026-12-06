@@ -171,7 +171,7 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	cfg.Snapshot.Retention = 1
+	cfg.Snapshot.KeepLast = 1
 
 	for _, dir := range []string{
 		paths.StateDir, paths.LogDir,
@@ -289,7 +289,7 @@ func TestCreate_archiveFailingItsTestIsRejected(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	cfg.Snapshot.Retention = 1
+	cfg.Snapshot.KeepLast = 1
 	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -312,5 +312,146 @@ func TestCreate_archiveFailingItsTestIsRejected(t *testing.T) {
 	entries, _ := os.ReadDir(cfg.Snapshot.OutputDirectory)
 	if len(entries) != 1 || entries[0].Name() != filepath.Base(older) {
 		t.Errorf("directory should hold only the older snapshot, got %v", entries)
+	}
+}
+
+// The log must say how big the snapshot is, that it passed its integrity
+// test, and what its SHA-256 is, and that digest must be the one in the
+// checksum file.
+func TestCreate_logsSizeIntegrityTestAndDigest(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	shim := t.TempDir()
+	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	logger, err := logging.New(paths.LogDir, paths.Home, 1, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := New(&cfg, paths, logger, nil).Create(context.Background(), false); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if err := logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	files, _ := filepath.Glob(filepath.Join(paths.LogDir, "*"))
+	var log strings.Builder
+	for _, f := range files {
+		if data, err := os.ReadFile(f); err == nil {
+			log.Write(data)
+		}
+	}
+	text := log.String()
+
+	if !strings.Contains(text, `"event":"snapshot.archive_tested"`) {
+		t.Error("no snapshot.archive_tested entry in the log")
+	}
+
+	var summary string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, `"event":"snapshot.summary"`) {
+			summary = line
+		}
+	}
+	if summary == "" {
+		t.Fatalf("no snapshot.summary in the log:\n%s", text)
+	}
+	if !strings.Contains(summary, `"size_bytes":`) {
+		t.Errorf("summary lacks size_bytes: %s", summary)
+	}
+
+	// The digest in the log is the digest in the checksum file.
+	sums, _ := filepath.Glob(filepath.Join(cfg.Snapshot.OutputDirectory, "*.sha256"))
+	if len(sums) != 1 {
+		t.Fatalf("expected one checksum file, got %v", sums)
+	}
+	content, err := os.ReadFile(sums[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.Fields(string(content))[0]
+	if !strings.Contains(summary, `"sha256":"`+digest+`"`) {
+		t.Errorf("summary does not carry the checksum file's digest %s: %s", digest, summary)
+	}
+}
+
+// A snapshot reports its stage: opened, the file it wrote, and a one-line
+// result that says it was verified.
+func TestCreate_reportsItsStage(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	// A stand-in zstd that copies, as in the owner-only test above.
+	shim := t.TempDir()
+	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var events []domain.Event
+	progress := func(e domain.Event) { events = append(events, e) }
+
+	if err := New(&cfg, paths, nil, progress).Create(context.Background(), false); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	var started, finished int
+	var note, result string
+	for _, e := range events {
+		switch e.Kind {
+		case domain.EventStageStarted:
+			if e.Stage == domain.StageSnapshot {
+				started++
+			}
+		case domain.EventNote:
+			note = e.Text
+		case domain.EventStageFinished:
+			finished++
+			result = e.Text
+		}
+	}
+
+	if started != 1 || finished != 1 {
+		t.Fatalf("stage started %d times and finished %d times, want once each", started, finished)
+	}
+	if !strings.HasSuffix(note, ".tar.zst") {
+		t.Errorf("the note should name the archive, got %q", note)
+	}
+	if !strings.HasSuffix(result, " · verified") {
+		t.Errorf("the result should say it was verified, got %q", result)
 	}
 }

@@ -1,0 +1,110 @@
+# GitBack configuration
+#
+# Every setting is listed with what it does, the values it accepts and its
+# default. A change applies on the next run. A misspelt or unknown setting
+# is an error, never silently ignored.
+#
+# Longer notes on every setting: gitback config example
+
+[github]
+
+# Also back up your gists, not just repositories.
+# Values:  true | false
+# Default: {{ .D.GitHub.BackupGists }}
+backup_gists = {{ .V.GitHub.BackupGists }}
+
+# Which repositories to back up. Any combination of:
+#   "owner"                your own repositories
+#   "collaborator"         other people's repositories you were added to
+#   "organization_member"  repositories of organizations you belong to
+# Values:  a list with at least one of the three above
+# Default: {{ list .D.GitHub.Affiliation }}
+affiliation = {{ list .V.GitHub.Affiliation }}
+
+
+[storage]
+
+# Directory that holds the bare mirrors. Give it a directory of its own.
+# Existing mirrors are not moved if you change this.
+# Values:  an absolute path ("~" is not expanded)
+# Default: <data dir>/mirrors
+mirror_root = {{ q .V.Storage.MirrorRoot }}
+
+
+[snapshot]
+
+# Directory that holds snapshot archives (.tar.zst). Must not be inside
+# mirror_root, nor the other way round.
+# Values:  an absolute path ("~" is not expanded)
+# Default: <data dir>/snapshots
+output_directory = {{ q .V.Snapshot.OutputDirectory }}
+
+# How many of the newest snapshots to keep. Older ones are deleted after
+# each new snapshot.
+# Values:  0 = keep every snapshot, or 1 and up
+# Default: {{ .D.Snapshot.KeepLast }}
+keep_last = {{ .V.Snapshot.KeepLast }}
+
+
+[sync]
+
+# How many repositories are synced at the same time. Lower it if GitHub
+# starts rejecting requests.
+# Values:  1 and up
+# Default: {{ .D.Sync.Workers }}
+workers = {{ .V.Sync.Workers }}
+
+# Tries per repository before it counts as failed for this run.
+# Values:  1 and up
+# Default: {{ .D.Sync.RetryAttempts }}
+retry_attempts = {{ .V.Sync.RetryAttempts }}
+
+# Longest a single git command may run, in minutes. A very large
+# repository can need hours for its first clone.
+# Values:  0 = no limit, or 1 and up
+# Default: {{ .D.Sync.GitTimeoutMinutes }}
+git_timeout_minutes = {{ .V.Sync.GitTimeoutMinutes }}
+
+# How often each mirror is checked for corruption (git fsck), in days.
+# Values:  0 = on every sync, or 1 and up
+# Default: {{ .D.Sync.FsckIntervalDays }}
+fsck_interval_days = {{ .V.Sync.FsckIntervalDays }}
+
+# Delete a branch or tag from the mirror when it is deleted on GitHub.
+# false keeps what was deleted, which is safer for a backup.
+# Values:  true | false
+# Default: {{ .D.Sync.Prune }}
+prune = {{ .V.Sync.Prune }}
+
+
+[health]
+
+# "gitback health" reports critical when free disk space drops below this.
+# Values:  0 to 100 (percent)
+# Default: {{ .D.Health.MinimumFreeDiskPercent }}
+minimum_free_disk_percent = {{ .V.Health.MinimumFreeDiskPercent }}
+
+# "gitback health" warns when the last sync finished longer ago than this.
+# Set it a little above your schedule (a daily run: 48).
+# Values:  0 = never warn, or 1 and up (hours)
+# Default: {{ .D.Health.MaxSyncAgeHours }}
+max_sync_age_hours = {{ .V.Health.MaxSyncAgeHours }}
+
+# The same for the newest complete snapshot.
+# Values:  0 = never warn, or 1 and up (hours)
+# Default: {{ .D.Health.MaxSnapshotAgeHours }}
+max_snapshot_age_hours = {{ .V.Health.MaxSnapshotAgeHours }}
+
+
+[logging]
+
+# Delete log files older than this many days.
+# Values:  0 = keep every log file, or 1 and up
+# Default: {{ .D.Logging.DeleteAfterDays }}
+delete_after_days = {{ .V.Logging.DeleteAfterDays }}
+
+# Never delete the newest N log files, however old they are. This stops a
+# rare schedule from deleting its own history.
+# Values:  0 = no minimum, or 1 and up
+# Default: {{ .D.Logging.KeepNewestFiles }}
+keep_newest_files = {{ .V.Logging.KeepNewestFiles }}

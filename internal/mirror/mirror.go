@@ -2,9 +2,12 @@ package mirror
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -13,38 +16,9 @@ import (
 	"github.com/flarexes/gitback/internal/logging"
 )
 
-// reportSyncSummary tells the person how many mirrors of one kind synced.
-func reportSyncSummary(progress domain.Progress, label string, outcomes []domain.Outcome) {
-
-	var failed []string
-	var healthy int
-
-	for _, outcome := range outcomes {
-
-		if outcome.LastSuccess {
-			healthy++
-			continue
-		}
-
-		failed = append(failed, outcome.Key)
-	}
-
-	progress.Line("")
-	progress.Line(label)
-
-	progress.Linef("  Total:   %d", len(outcomes))
-	progress.Linef("  Healthy: %d", healthy)
-	progress.Linef("  Failed:  %d", len(failed))
-
-	if len(failed) > 0 {
-
-		progress.Line("")
-		progress.Line("  Failed:")
-
-		for _, key := range failed {
-			progress.Linef("    - %s", key)
-		}
-	}
+// reportChange tells the person that a mirror got new data.
+func (e *Engine) reportChange(repo domain.Repo, change string) {
+	e.progress.Emit(domain.Event{Kind: domain.EventMirrorChanged, Subject: repo.Key(), Text: change})
 }
 
 // mirrorPath is the absolute path of repo's mirror: the mirror root plus
@@ -144,6 +118,10 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 		return fmt.Errorf("activate cloned mirror: %w", err)
 	}
 
+	// This is a different directory from the one any earlier check looked
+	// at, so an old "passed" record no longer describes it.
+	e.fsck.forget(repo.Key())
+
 	e.logger.Emit(
 		logging.Events.Mirror.CloneCompleted,
 		logging.WithRepo(repo),
@@ -185,6 +163,8 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 	defer os.Remove(askPass)
 
+	before := e.refsFingerprint(ctx, target)
+
 	_, err = e.runGit(
 		ctx,
 		repo,
@@ -213,13 +193,58 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 		return err
 	}
 
+	// "Unchanged" is a claim, so it needs both fingerprints and them being
+	// equal. If either could not be taken, say "updated": a count that
+	// overstates activity is better than one that hides a change.
+	after := e.refsFingerprint(ctx, target)
+	changed := before == "" || after == "" || before != after
+
+	if changed {
+		e.stats.updated.Add(1)
+		e.reportChange(repo, domain.ChangeUpdated)
+	} else {
+		e.stats.unchanged.Add(1)
+		e.progress.Emit(domain.Event{Kind: domain.EventMirrorUnchanged, Subject: repo.Key()})
+	}
+
 	e.logger.Emit(
 		logging.Events.Mirror.UpdateCompleted,
 		logging.WithRepo(repo),
 		logging.WithDuration(time.Since(start)),
+		logging.WithDetails(map[string]any{"changed": changed}),
 	)
 
 	return nil
+}
+
+// refsFingerprint summarises every ref (branch, tag, ...) of the mirror at
+// target and the commit each points at. Two equal fingerprints mean the
+// update brought nothing new, which is how a sync tells "updated" from
+// "unchanged". It returns "" if git could not list the refs.
+//
+// It reads local data only, so it is cheap next to the network update it
+// brackets.
+func (e *Engine) refsFingerprint(ctx context.Context, target string) string {
+
+	ctx, cancel := e.withGitTimeout(ctx)
+	defer cancel()
+
+	cmd := exec.CommandContext(
+		ctx,
+		"git",
+		append(append([]string{}, gitSafetyArgs...), "-C", target, "for-each-ref", "--format=%(objectname) %(refname)")...,
+	)
+	cmd.Env = e.isolatedGitEnv()
+	cmd.WaitDelay = gitWaitDelay
+
+	output, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+
+	sum := sha256.Sum256(output)
+
+	return hex.EncodeToString(sum[:])
 }
 
 // refreshMirror brings the live mirror of repo up to date: it clones a
@@ -232,11 +257,16 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 
 	// Clone if the mirror doesn't exist.
 	if _, err := os.Stat(target); os.IsNotExist(err) {
-		return e.cloneMirror(ctx, repo)
+		err := e.cloneMirror(ctx, repo)
+		if err == nil {
+			e.stats.cloned.Add(1)
+			e.reportChange(repo, domain.ChangeCloned)
+		}
+		return err
 	}
 
 	// Validate the existing mirror before attempting to update it.
-	if err := e.validateMirror(ctx, repo); err != nil {
+	if err := e.fsckIfDue(ctx, repo); err != nil {
 
 		// Corrupt mirrors cannot be updated; return error for retry logic.
 		if errors.Is(err, ErrMirrorCorrupt) {
@@ -285,6 +315,8 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 			}
 
 			e.logger.Emit(logging.Events.Mirror.RecoverySucceeded, logging.WithRepo(repo))
+			e.stats.recovered.Add(1)
+			e.reportChange(repo, domain.ChangeRecovered)
 
 			return nil
 		}
@@ -293,7 +325,16 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 	}
 
 	// Update the existing mirror.
-	return e.updateMirror(ctx, repo)
+	err := e.updateMirror(ctx, repo)
+
+	// A mirror whose update failed is the one worth looking at, so make it
+	// due for a check at the next sync even if it passed one recently. An
+	// interruption says nothing about the mirror, so that does not count.
+	if err != nil && !domain.IsCancelled(err) {
+		e.fsck.forget(repo.Key())
+	}
+
+	return err
 }
 
 // syncMirror brings the mirror of repo up to date, then clears any
@@ -331,12 +372,12 @@ func (e *Engine) recoverCorruptMirror(
 
 	// cloneMirror already stages to <mirror path>.tmp and only renames into
 	// place on success, so recovery's "clone fresh, verify, activate"
-	// need is met by cloneMirror + validateMirror directly.
+	// need is met by cloneMirror + fsckMirror directly.
 	if err := e.cloneMirror(ctx, repo); err != nil {
 		return err
 	}
 
-	if err := e.validateMirror(ctx, repo); err != nil {
+	if err := e.fsckMirror(ctx, repo); err != nil {
 		return err
 	}
 

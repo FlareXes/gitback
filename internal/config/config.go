@@ -22,7 +22,17 @@ type Config struct {
 
 type GitHubConfig struct {
 	BackupGists bool `mapstructure:"backup_gists"`
+
+	// Affiliation says which repositories discovery lists: the ones the
+	// token's user owns, ones they collaborate on, and/or ones they can
+	// reach as an organization member. Values are GitHub's own words for
+	// the `affiliation` parameter of "list repositories for the
+	// authenticated user"; see ValidAffiliations.
+	Affiliation []string `mapstructure:"affiliation"`
 }
+
+// ValidAffiliations are the values GitHub accepts for `affiliation`.
+var ValidAffiliations = []string{"owner", "collaborator", "organization_member"}
 
 type StorageConfig struct {
 	MirrorRoot string `mapstructure:"mirror_root"`
@@ -30,7 +40,10 @@ type StorageConfig struct {
 
 type SnapshotConfig struct {
 	OutputDirectory string `mapstructure:"output_directory"`
-	Retention       int    `mapstructure:"retention"`
+
+	// KeepLast is how many of the newest snapshots survive; older ones are
+	// deleted after each successful snapshot. 0 keeps every snapshot.
+	KeepLast int `mapstructure:"keep_last"`
 }
 
 type SyncConfig struct {
@@ -44,6 +57,12 @@ type SyncConfig struct {
 	// this is set to.
 	GitTimeoutMinutes int `mapstructure:"git_timeout_minutes"`
 
+	// FsckIntervalDays is how long a passed `git fsck` stays valid. Zero, the
+	// default, checks every mirror on every sync. A positive value checks a
+	// mirror only when its last passed check is older than that, which
+	// saves a full read of every repository on every run.
+	FsckIntervalDays int `mapstructure:"fsck_interval_days"`
+
 	// Prune makes a mirror follow upstream deletions: a branch or tag deleted
 	// on GitHub is deleted from the mirror too. Off by default, because a
 	// backup that silently loses what you deleted (or what an attacker
@@ -53,15 +72,25 @@ type SyncConfig struct {
 
 type HealthConfig struct {
 	MinimumFreeDiskPercent uint8 `mapstructure:"minimum_free_disk_percent"`
+
+	// MaxSyncAgeHours is how long ago the last sync may have finished before
+	// `gitback health` warns. 0 turns the check off.
+	MaxSyncAgeHours int `mapstructure:"max_sync_age_hours"`
+
+	// MaxSnapshotAgeHours is the same for the newest complete snapshot. They
+	// are separate settings because syncing and snapshotting often run on
+	// different schedules. 0 turns the check off.
+	MaxSnapshotAgeHours int `mapstructure:"max_snapshot_age_hours"`
 }
 
 type LoggingConfig struct {
-	// <= 0 disables pruning; log files are kept forever.
-	RetentionDays int `mapstructure:"retention_days"`
+	// DeleteAfterDays deletes log files older than this many days. 0 keeps
+	// every log file forever.
+	DeleteAfterDays int `mapstructure:"delete_after_days"`
 
-	// The N most recent log files are never deleted, regardless of
-	// RetentionDays.
-	MinKeep int `mapstructure:"min_keep"`
+	// KeepNewestFiles is a floor: the N most recent log files are never
+	// deleted, however old, so a rare schedule does not wipe its own history.
+	KeepNewestFiles int `mapstructure:"keep_newest_files"`
 }
 
 // Mirrors is the mirror tree under the user-configured MirrorRoot. The
@@ -75,71 +104,42 @@ func (c Config) Mirrors() store.MirrorTree {
 // that default mirror/snapshot paths sit alongside GitBack's other data.
 func Default(paths store.Paths) Config {
 	return Config{
-		GitHub: GitHubConfig{BackupGists: true},
+		GitHub: GitHubConfig{BackupGists: true, Affiliation: []string{"owner"}},
 		Storage: StorageConfig{
 			MirrorRoot: filepath.Join(paths.DataDir, "mirrors"),
 		},
 		Snapshot: SnapshotConfig{
 			OutputDirectory: filepath.Join(paths.DataDir, "snapshots"),
-			Retention:       0,
+			KeepLast:        0,
 		},
 		Sync: SyncConfig{
-			Workers:       3,
-			RetryAttempts: 3,
+			Workers:          3,
+			RetryAttempts:    3,
+			FsckIntervalDays: 0,
 
 			GitTimeoutMinutes: 0,
+
+			Prune: false,
 		},
 		Health: HealthConfig{
 			MinimumFreeDiskPercent: 20,
+			MaxSyncAgeHours:        48,
+			MaxSnapshotAgeHours:    48,
 		},
 		Logging: LoggingConfig{
-			RetentionDays: 30,
-			MinKeep:       10,
+			DeleteAfterDays: 30,
+			KeepNewestFiles: 10,
 		},
 	}
 }
 
-// Write writes the GitBack configuration file.
-func Write(path string, cfg Config) error {
-	content := fmt.Sprintf(`# GitBack configuration
-
-[github]
-backup_gists = %t
-
-[storage]
-mirror_root = %q
-
-[snapshot]
-output_directory = %q
-retention = %d
-
-[sync]
-workers = %d
-retry_attempts = %d
-git_timeout_minutes = %d
-prune = %t
-
-[health]
-minimum_free_disk_percent = %d
-
-[logging]
-retention_days = %d
-min_keep = %d
-`,
-		cfg.GitHub.BackupGists,
-		cfg.Storage.MirrorRoot,
-		cfg.Snapshot.OutputDirectory,
-		cfg.Snapshot.Retention,
-		cfg.Sync.Workers,
-		cfg.Sync.RetryAttempts,
-		cfg.Sync.GitTimeoutMinutes,
-		cfg.Sync.Prune,
-		cfg.Health.MinimumFreeDiskPercent,
-		cfg.Logging.RetentionDays,
-		cfg.Logging.MinKeep,
-	)
-
-	return os.WriteFile(path, []byte(content), 0600)
+// tomlStrings writes list as a TOML array of strings: ["a", "b"].
+func tomlStrings(list []string) string {
+	quoted := make([]string, len(list))
+	for i, s := range list {
+		quoted[i] = fmt.Sprintf("%q", s)
+	}
+	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
 // Load reads and validates configuration using the given Paths to locate
@@ -193,6 +193,12 @@ func ReadConfig(paths store.Paths, cfg *Config) error {
 	v.AutomaticEnv()
 
 	if err := v.ReadInConfig(); err != nil {
+		return err
+	}
+
+	// A setting an earlier GitBack accepted under another name gets its own
+	// message, ahead of the generic one, so the fix is obvious.
+	if err := renamedSettingsError(paths.ConfigFile, v.IsSet); err != nil {
 		return err
 	}
 

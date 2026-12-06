@@ -36,13 +36,15 @@ type GitHubEvents struct {
 
 	DiscoverySummary EventDef
 	PageFetched      EventDef
-	InventoryLoaded  EventDef
 
 	RateLimit         EventDef
 	TokenExpiringSoon EventDef
 }
 
 type InventoryEvents struct {
+	// Written: discovery saved the inventory of one kind.
+	Written EventDef
+
 	Missing    EventDef
 	Empty      EventDef
 	ReadFailed EventDef
@@ -62,6 +64,15 @@ type MirrorEvents struct {
 	FsckStarted   EventDef
 	FsckCompleted EventDef
 	FsckFailed    EventDef
+
+	// FsckSkipped: the mirror passed a check recently enough that
+	// sync.fsck_interval_days says to leave it alone this time.
+	FsckSkipped EventDef
+
+	// The record of past checks (fsck.json) could not be read or written.
+	// Either way the effect is only that more mirrors get checked.
+	FsckStateLoadFailed EventDef
+	FsckStateSaveFailed EventDef
 	// FsckUnverified: fsck could not give a verdict (git missing, killed,
 	// permissions). The mirror is NOT judged corrupt and is left alone.
 	FsckUnverified EventDef
@@ -116,6 +127,10 @@ type SnapshotEvents struct {
 	CompressionStarted   EventDef
 	CompressionCompleted EventDef
 
+	// ArchiveTested: the compressed archive was read back in full and
+	// decoded cleanly (zstd -t). Until this passes it is not a backup.
+	ArchiveTested EventDef
+
 	ChecksumStarted   EventDef
 	ChecksumCompleted EventDef
 
@@ -127,6 +142,13 @@ type SnapshotEvents struct {
 	RetentionFailed    EventDef
 
 	CollisionDetected EventDef
+}
+
+// RunEvents describe one invocation of a command as a whole.
+type RunEvents struct {
+	// Started is the first entry of an invocation. It records which
+	// command ran and which build ran it, which no other entry does.
+	Started EventDef
 }
 
 type LockEvents struct {
@@ -163,6 +185,7 @@ type EventCatalog struct {
 	Mirror       MirrorEvents
 	Sync         SyncEvents
 	Snapshot     SnapshotEvents
+	Run          RunEvents
 	Lock         LockEvents
 	Health       HealthEvents
 	Doctor       DoctorEvents
@@ -220,12 +243,6 @@ var Events = EventCatalog{
 			Level:     Info,
 			Message:   "Fetched a page of results from the GitHub API",
 		},
-		InventoryLoaded: EventDef{
-			Component: ComponentGitHub,
-			Code:      "inventory_loaded",
-			Level:     Info,
-			Message:   "Inventory file written",
-		},
 		RateLimit: EventDef{
 			Component: ComponentGitHub,
 			Code:      "rate_limit",
@@ -242,10 +259,16 @@ var Events = EventCatalog{
 	},
 
 	Inventory: InventoryEvents{
+		Written: EventDef{
+			Component: ComponentInventory,
+			Code:      "written",
+			Level:     Info,
+			Message:   "Inventory file written",
+		},
 		Missing: EventDef{
 			Component:   ComponentInventory,
 			Code:        "missing",
-			Level:       Warn,
+			Level:       Error,
 			Message:     "Inventory file not found",
 			Remediation: "Run `gitback discover` to generate it.",
 		},
@@ -325,6 +348,26 @@ var Events = EventCatalog{
 			Code:      "fsck_completed",
 			Level:     Info,
 			Message:   "Mirror integrity check passed",
+		},
+		FsckSkipped: EventDef{
+			Component: ComponentMirror,
+			Code:      "fsck_skipped",
+			Level:     Info,
+			Message:   "Mirror integrity check skipped, passed recently",
+		},
+		FsckStateLoadFailed: EventDef{
+			Component:   ComponentMirror,
+			Code:        "fsck_state_load_failed",
+			Level:       Warn,
+			Message:     "Record of past integrity checks could not be read",
+			Remediation: "Every mirror will be checked this run. If the file keeps failing, delete fsck.json from the state directory; it is rebuilt automatically.",
+		},
+		FsckStateSaveFailed: EventDef{
+			Component:   ComponentMirror,
+			Code:        "fsck_state_save_failed",
+			Level:       Warn,
+			Message:     "Record of past integrity checks could not be written",
+			Remediation: "Mirrors will be checked again next run. Check free space and permissions in the state directory.",
 		},
 		FsckFailed: EventDef{
 			Component:   ComponentMirror,
@@ -571,6 +614,13 @@ var Events = EventCatalog{
 			Level:     Info,
 			Message:   "Snapshot checksum generation started",
 		},
+		ArchiveTested: EventDef{
+			Component: ComponentSnapshot,
+			Code:      "archive_tested",
+			Level:     Info,
+			Message:   "Snapshot archive passed its integrity test",
+		},
+
 		ChecksumCompleted: EventDef{
 			Component: ComponentSnapshot,
 			Code:      "checksum_completed",
@@ -617,6 +667,15 @@ var Events = EventCatalog{
 			Level:       Error,
 			Message:     "Snapshot output path already exists",
 			Remediation: "Remove or move aside the conflicting file, or retry after the current minute has passed.",
+		},
+	},
+
+	Run: RunEvents{
+		Started: EventDef{
+			Component: ComponentRun,
+			Code:      "started",
+			Level:     Info,
+			Message:   "Command started",
 		},
 	},
 

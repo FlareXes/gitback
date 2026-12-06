@@ -68,3 +68,18 @@ func TestCheckOwnership_reportsForeignOwnerWithoutClaiming(t *testing.T) {
 		t.Fatalf("own directory flagged: %s", c.Message)
 	}
 }
+
+// Advice belongs to a failed check. A check that passed must not carry
+// "Install Git." into the JSON report of a machine that has git.
+func TestCheckExecutable_recommendationOnlyOnFailure(t *testing.T) {
+
+	// sh is on every machine these tests run on.
+	if got := checkExecutable("sh", "Install sh."); !got.Success || got.Recommendation != "" {
+		t.Errorf("passing check = %+v, want success and no recommendation", got)
+	}
+
+	got := checkExecutable("gitback-no-such-program", "Install it.")
+	if got.Success || got.Recommendation != "Install it." || got.Message == "" {
+		t.Errorf("failing check = %+v, want failure with message and recommendation", got)
+	}
+}

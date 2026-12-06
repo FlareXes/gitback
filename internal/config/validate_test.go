@@ -26,6 +26,57 @@ func TestValidate_storagePaths(t *testing.T) {
 			wantIssue: "sync.git_timeout_minutes must be >= 0",
 		},
 		{
+			name:   "owner and collaborator",
+			mutate: func(c *Config) { c.GitHub.Affiliation = []string{"owner", "collaborator"} },
+		},
+		{
+			name:      "empty affiliation",
+			mutate:    func(c *Config) { c.GitHub.Affiliation = nil },
+			wantIssue: "github.affiliation must list at least one of",
+		},
+		{
+			name:      "unknown affiliation",
+			mutate:    func(c *Config) { c.GitHub.Affiliation = []string{"owner", "everything"} },
+			wantIssue: `unknown value "everything"`,
+		},
+		{
+			name:      "duplicate affiliation",
+			mutate:    func(c *Config) { c.GitHub.Affiliation = []string{"owner", "owner"} },
+			wantIssue: `lists "owner" twice`,
+		},
+		{
+			name:      "negative max sync age",
+			mutate:    func(c *Config) { c.Health.MaxSyncAgeHours = -1 },
+			wantIssue: "health.max_sync_age_hours must be >= 0",
+		},
+		{
+			name:      "negative max snapshot age",
+			mutate:    func(c *Config) { c.Health.MaxSnapshotAgeHours = -1 },
+			wantIssue: "health.max_snapshot_age_hours must be >= 0",
+		},
+		{
+			name: "max age zero turns the checks off",
+			mutate: func(c *Config) {
+				c.Health.MaxSyncAgeHours = 0
+				c.Health.MaxSnapshotAgeHours = 0
+			},
+		},
+		{
+			name:      "negative keep_last",
+			mutate:    func(c *Config) { c.Snapshot.KeepLast = -1 },
+			wantIssue: "snapshot.keep_last must be >= 0",
+		},
+		{
+			name:      "negative delete_after_days",
+			mutate:    func(c *Config) { c.Logging.DeleteAfterDays = -1 },
+			wantIssue: "logging.delete_after_days must be >= 0",
+		},
+		{
+			name:      "negative keep_newest_files",
+			mutate:    func(c *Config) { c.Logging.KeepNewestFiles = -1 },
+			wantIssue: "logging.keep_newest_files must be >= 0",
+		},
+		{
 			name:      "relative mirror_root",
 			mutate:    func(c *Config) { c.Storage.MirrorRoot = "mirrors" },
 			wantIssue: "storage.mirror_root must be an absolute path",

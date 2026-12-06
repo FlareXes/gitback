@@ -8,7 +8,9 @@
 // ask for it and show it. internal/architecture enforces this: cli may import
 // app and little else, and it is the only layer allowed to print.
 //
-// Output has two channels. progress.go turns the progress lines engines
-// report into terminal lines. Reports (health, doctor) are drawn by their own
-// functions; --json bypasses those and prints the data as it is.
+// Output is one layout, the rail (rail.go): a header, a block per stage
+// hanging off a vertical line, and a closing line with the verdict and the
+// exit status. Engines report domain.Events and the rail draws them; the
+// reports (health, doctor) use the same rail through their own functions.
+// --json bypasses all of it and prints the data as it is.
 package cli

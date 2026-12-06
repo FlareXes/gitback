@@ -7,9 +7,9 @@
 // the only copy: the damaged mirror is moved to quarantine, a fresh clone is
 // made and verified, and only then is the quarantined copy deleted.
 //
-// Repositories and gists follow the same pipeline (syncKind in pipeline.go);
+// Repositories and gists follow the same pipeline (syncAll in pipeline.go, one worker pool for both);
 // they differ only in a Kind that decides the inventory file, the directory
-// and the wording of progress lines.
+// and what a mirror reports as it is synced.
 //
 // The result of the run is one domain.Outcome per repository, saved to
 // mirrors.json. Mirrors on disk that are no longer in the inventory

@@ -32,6 +32,13 @@ func FileStamp(t time.Time) string {
 	return t.UTC().Format(fileStampLayout)
 }
 
+// ParseFileStamp is the inverse of FileStamp: it reads the UTC time out of a
+// stamp such as "2026-09-28T05-56-16Z". Keeping both directions here means
+// the layout is written down once.
+func ParseFileStamp(stamp string) (time.Time, error) {
+	return time.ParseInLocation(fileStampLayout, stamp, time.UTC)
+}
+
 // humanDateLayout is how GitBack shows a date to a person.
 const humanDateLayout = "Mon, Jan 2 2006"
 

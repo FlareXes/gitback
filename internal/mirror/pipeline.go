@@ -2,8 +2,10 @@ package mirror
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/flarexes/gitback/internal/domain"
@@ -11,29 +13,41 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// syncKind mirrors every repo of one kind listed in its inventory, using
-// the worker pool, and returns one Outcome per repo. Repositories and gists
-// go through this same code; only the inventory file and the wording of
-// messages differ, and both come from kind.
-func (e *Engine) syncKind(ctx context.Context, kind domain.Kind) ([]domain.Outcome, error) {
+// syncAll mirrors every repo in jobs with one pool of workers and returns
+// the outcomes sorted into repositories and gists.
+//
+// There is one pool for both kinds, and jobs are queued repositories first,
+// then gists. With a pool per kind, the gists could not start until the
+// slowest repository finished, so with 3 workers one huge clone left 2
+// idle for as long as it ran. Sharing the pool lets those workers move on
+// to the gists. Repositories still go first because they are what matters
+// most if the run is interrupted.
+//
+// Which jobs there are is decided before this runs (loadJobs), so the pool
+// has nothing left to fail on except the syncing itself.
+func (e *Engine) syncAll(ctx context.Context, repos []domain.Repo) (repositories, gists []domain.Outcome) {
 
 	jobs := make(chan domain.Repo)
 	results := make(chan domain.Outcome)
 
 	var wg sync.WaitGroup
 
+	syncRepo := e.syncRepo
+	if syncRepo == nil {
+		syncRepo = e.syncMirror
+	}
+
 	e.startWorkers(
 		ctx,
-		e.syncMirror,
+		syncRepo,
 		jobs,
 		results,
 		&wg,
 	)
 
-	dispatchErr := make(chan error, 1)
-
 	go func() {
-		dispatchErr <- e.dispatchJobs(ctx, kind, jobs)
+		defer close(jobs)
+		e.dispatchJobs(ctx, repos, jobs)
 	}()
 
 	go func() {
@@ -41,17 +55,45 @@ func (e *Engine) syncKind(ctx context.Context, kind domain.Kind) ([]domain.Outco
 		close(results)
 	}()
 
-	var outcomes []domain.Outcome
+	done := 0
 
 	for result := range results {
-		outcomes = append(outcomes, result)
+
+		done++
+		e.reportOutcome(result, done, len(repos))
+
+		if result.Kind == domain.KindGist {
+			gists = append(gists, result)
+		} else {
+			repositories = append(repositories, result)
+		}
 	}
 
-	if err := <-dispatchErr; err != nil {
+	return repositories, gists
+}
+
+// loadJobs reads the inventory of each kind in use and returns the repos to
+// sync, repositories first. Both inventories are read before any syncing
+// starts, so a missing or unreadable one fails the run at once, instead of
+// after an hour of repositories whose results would then be thrown away.
+func (e *Engine) loadJobs() ([]domain.Repo, error) {
+
+	repos, err := e.loadInventory(domain.KindRepository)
+	if err != nil {
 		return nil, err
 	}
 
-	return outcomes, nil
+	if e.cfg.GitHub.BackupGists {
+
+		gists, err := e.loadInventory(domain.KindGist)
+		if err != nil {
+			return nil, err
+		}
+
+		repos = append(repos, gists...)
+	}
+
+	return repos, nil
 }
 
 // kindNoun is how a kind is named in messages to a person.
@@ -62,26 +104,49 @@ func kindNoun(kind domain.Kind) string {
 	return "Repository"
 }
 
-// progressLabel is the "[REPO]" / "[GIST]" tag printed before each repo.
-func progressLabel(repo domain.Repo) string {
-	if repo.Kind == domain.KindGist {
-		// The tag already says "gist", so show the bare ID.
-		return "[GIST] " + repo.Name
+// reportOutcome tells the person how one mirror ended: the running count for
+// everything, and a line of its own for a failure. Successes were reported by
+// the worker that knows what it did (cloned, updated, unchanged).
+//
+// A mirror that was only interrupted gets no line: after Ctrl+C there can be
+// dozens, and the run's closing line already says it was interrupted.
+func (e *Engine) reportOutcome(outcome domain.Outcome, done, total int) {
+
+	e.progress.Emit(domain.Event{
+		Kind:    domain.EventWorking,
+		Text:    fmt.Sprintf("syncing %d of %d", done, total),
+		Subject: outcome.Key,
+		Done:    done,
+		Total:   total,
+	})
+
+	if outcome.LastSuccess || outcome.Cause == domain.CauseCancelled {
+		return
 	}
-	return "[REPO] " + repo.Key()
+
+	e.progress.Emit(domain.Event{
+		Kind:    domain.EventMirrorFailed,
+		Subject: outcome.Key,
+		Cause:   outcome.Cause,
+		Text:    outcome.Error,
+	})
 }
 
-// dispatchJobs feeds the inventory of one kind to the worker pool and
-// closes jobs when done.
-//
-// A missing inventory file means discovery hasn't run yet and is not an
-// error: sync should still succeed with zero repos, so a fresh install
-// doesn't fail before init/discover have been run. Any other read error
-// (permissions, corruption) is real and must propagate, or sync would
-// silently process zero repos and report success.
-func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<- domain.Repo) error {
+// ErrNoInventory means discovery has not produced an inventory file for a
+// kind yet, so there is nothing to say about what should be backed up.
+var ErrNoInventory = errors.New("inventory not found")
 
-	defer close(jobs)
+// loadInventory reads the inventory of one kind.
+//
+// Discovery always writes the inventory file, even for an account with no
+// repositories, so a missing file always means `gitback discover` has not
+// run. That is an error, not an empty backup: if it were treated as "zero
+// repos, success", sync would exit 0, overwrite mirrors.json with nothing,
+// and the run would look healthy while backing up nothing. Returning the
+// error also stops Sync before it saves state, so the record of the last
+// real sync survives. An inventory that exists but lists no repos is a
+// different case: it is a legitimate result of discovery and only warns.
+func (e *Engine) loadInventory(kind domain.Kind) ([]domain.Repo, error) {
 
 	inventoryFile := e.paths.Inventory(kind)
 	noun := kindNoun(kind)
@@ -90,7 +155,6 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 
 	if err != nil {
 
-		// If inventory file doesn't exist, return early
 		if os.IsNotExist(err) {
 
 			e.logger.Emit(
@@ -98,9 +162,10 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 				logging.WithDetails(map[string]any{"inventory_file": inventoryFile}),
 			)
 
-			e.progress.Linef("[WARN] %s inventory missing. Run: gitback discover", noun)
-
-			return nil
+			return nil, fmt.Errorf(
+				"%s %w at %s: run `gitback discover` first",
+				strings.ToLower(noun), ErrNoInventory, inventoryFile,
+			)
 		}
 
 		// If there's a different error reading the inventory, log it and return
@@ -112,7 +177,7 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 			logging.WithDetails(map[string]any{"inventory_file": inventoryFile}),
 		)
 
-		return fmt.Errorf("read %s inventory %s: %w", kind, inventoryFile, err)
+		return nil, fmt.Errorf("read %s inventory %s: %w", kind, inventoryFile, err)
 	}
 
 	if len(repos) == 0 {
@@ -122,10 +187,15 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 			logging.WithDetails(map[string]any{"inventory_file": inventoryFile}),
 		)
 
-		e.progress.Linef("[WARN] %s inventory empty. Run: gitback discover", noun)
-
-		return nil
+		e.progress.Warnf("%s inventory empty. Run: gitback discover", strings.ToLower(noun))
 	}
+
+	return repos, nil
+}
+
+// dispatchJobs feeds repos to the worker pool in order. The caller closes
+// jobs when this returns.
+func (e *Engine) dispatchJobs(ctx context.Context, repos []domain.Repo, jobs chan<- domain.Repo) {
 
 	for _, repo := range repos {
 
@@ -137,10 +207,6 @@ func (e *Engine) dispatchJobs(ctx context.Context, kind domain.Kind, jobs chan<-
 			break
 		}
 
-		e.progress.Line(progressLabel(repo))
-
 		jobs <- repo
 	}
-
-	return nil
 }

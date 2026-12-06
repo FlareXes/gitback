@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -35,9 +36,9 @@ func TestExampleLoadsAndMatchesDefaults(t *testing.T) {
 	want.Snapshot.OutputDirectory = filepath.Join(data, "snapshots")
 	// The one deliberate difference: the example suggests keeping 7
 	// snapshots and says so, while the default keeps all of them.
-	want.Snapshot.Retention = 7
+	want.Snapshot.KeepLast = 7
 
-	if *got != want {
+	if !reflect.DeepEqual(*got, want) {
 		t.Errorf("example differs from defaults\n got: %+v\nwant: %+v", *got, want)
 	}
 }

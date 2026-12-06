@@ -45,6 +45,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	start := time.Now()
 
+	e.progress.StageStarted(domain.StageSnapshot)
+
 	// Verify dependencies before doing anything.
 	if err := e.verifyDependencies(); err != nil {
 
@@ -58,7 +60,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	partial := false
 
 	// Verify mirror state
-	e.progress.Line("[1/5] Verifying mirrors")
+	e.progress.Working("verifying mirrors")
 	unhealthy := 0
 	if err := e.verifyMirrors(); err != nil {
 
@@ -139,7 +141,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Create tar archive.
 	e.logger.Emit(logging.Events.Snapshot.ArchiveStarted)
 
-	e.progress.Line("[2/5] Creating archive")
+	e.progress.Working("creating archive")
 
 	if err := e.createTar(ctx, tarFile); err != nil {
 		return err
@@ -154,7 +156,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Compress archive.
 	e.logger.Emit(logging.Events.Snapshot.CompressionStarted)
 
-	e.progress.Line("[3/5] Compressing archive")
+	e.progress.Working("compressing archive")
 
 	if err := e.compress(ctx, tarFile, archiveFile); err != nil {
 		return err
@@ -163,23 +165,35 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// A snapshot is only a backup if it can be read back. Test the
 	// compressed file before it is checksummed and before retention can
 	// delete older snapshots on the strength of it.
+	testStarted := time.Now()
+
 	if err := e.testArchive(ctx, archiveFile); err != nil {
 		return err
 	}
 
 	e.logger.Emit(
+		logging.Events.Snapshot.ArchiveTested,
+		logging.WithDuration(time.Since(testStarted)),
+		logging.WithDetails(map[string]any{"archive": archiveFile}),
+	)
+
+	archiveSize := fileSize(archiveFile)
+
+	e.logger.Emit(
 		logging.Events.Snapshot.CompressionCompleted,
 		logging.WithDetails(map[string]any{
-			"archive": archiveFile,
+			"archive":    archiveFile,
+			"size_bytes": archiveSize,
 		}),
 	)
 
 	// Generate checksum.
 	e.logger.Emit(logging.Events.Snapshot.ChecksumStarted)
 
-	e.progress.Line("[4/5] Generating checksum")
+	e.progress.Working("generating checksum")
 
-	if err := e.sha256(archiveFile, checksumFile); err != nil {
+	digest, err := e.sha256(archiveFile, checksumFile)
+	if err != nil {
 		return err
 	}
 
@@ -187,6 +201,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		logging.Events.Snapshot.ChecksumCompleted,
 		logging.WithDetails(map[string]any{
 			"checksum": checksumFile,
+			"sha256":   digest,
 		}),
 	)
 
@@ -195,19 +210,25 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// Apply retention policy. A partial snapshot never prunes: deleting
 	// good snapshots to make room for an incomplete one is the wrong trade.
 	if partial {
-		e.progress.Line("[5/5] Retention skipped (snapshot is partial)")
+		e.progress.Working("retention skipped (snapshot is partial)")
 	} else {
-		e.progress.Line("[5/5] Applying retention policy")
+		e.progress.Working("applying retention policy")
 		if err := ApplyRetention(e.cfg, e.logger); err != nil {
 			e.logger.Emit(logging.Events.Snapshot.RetentionFailed, logging.WithError(err))
 		}
 	}
 
-	e.progress.Line("")
+	size := domain.FormatBytes(archiveSize)
+
+	e.progress.Note(archiveFile)
+
 	if partial {
-		e.progress.Line("Partial snapshot saved at " + archiveFile + " (some mirrors failed)")
+		e.progress.StageFinished(domain.StageSnapshot, fmt.Sprintf(
+			"%s · verified · partial, %s failed",
+			size, domain.Count(unhealthy, "mirror", "mirrors"),
+		))
 	} else {
-		e.progress.Line("Snapshot saved at " + archiveFile)
+		e.progress.StageFinished(domain.StageSnapshot, size+" · verified")
 	}
 
 	e.logger.Emit(
@@ -216,6 +237,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		logging.WithDetails(map[string]any{
 			"archive":    archiveFile,
 			"checksum":   checksumFile,
+			"size_bytes": archiveSize,
+			"sha256":     digest,
 			"force_mode": force,
 			"partial":    partial,
 		}),
@@ -224,6 +247,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	if partial {
 		return &domain.PartialError{
 			Summary: fmt.Sprintf("partial snapshot created: %d mirror(s) were failing", unhealthy),
+			Failed:  unhealthy,
 		}
 	}
 
@@ -453,12 +477,23 @@ func createPrivateFile(path string) error {
 	return f.Close()
 }
 
-// Generate a SHA-256 checksum for a file.
-func (e *Engine) sha256(input string, output string) error {
+// fileSize is the size of path in bytes, or 0 if it cannot be read. It is
+// for reporting only, so a failure is not worth failing a snapshot over.
+func fileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// sha256 writes a SHA-256 checksum file for input (in the format
+// `sha256sum -c` reads) and returns the digest as hex.
+func (e *Engine) sha256(input string, output string) (string, error) {
 
 	file, err := os.Open(input)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	defer file.Close()
@@ -466,18 +501,16 @@ func (e *Engine) sha256(input string, output string) error {
 	hash := sha256.New()
 
 	if _, err := io.Copy(hash, file); err != nil {
-		return err
+		return "", err
 	}
 
-	sum := fmt.Sprintf(
-		"%x  %s\n",
-		hash.Sum(nil),
-		filepath.Base(input),
-	)
+	digest := fmt.Sprintf("%x", hash.Sum(nil))
 
-	return os.WriteFile(
-		output,
-		[]byte(sum),
-		0600,
-	)
+	line := fmt.Sprintf("%s  %s\n", digest, filepath.Base(input))
+
+	if err := os.WriteFile(output, []byte(line), 0600); err != nil {
+		return "", err
+	}
+
+	return digest, nil
 }

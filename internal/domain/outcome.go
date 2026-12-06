@@ -49,6 +49,12 @@ type Outcome struct {
 
 	Cause Cause  `json:"cause,omitempty"`
 	Error string `json:"error,omitempty"`
+
+	// Kind says whether this was a repository or a gist. It lets one pool
+	// of workers sync both and the results be sorted afterwards. It is not
+	// saved: mirrors.json already keeps repositories and gists in separate
+	// lists, and its shape does not change.
+	Kind Kind `json:"-"`
 }
 
 // PartialError says an operation ran to the end but not everything in it
@@ -59,6 +65,10 @@ type Outcome struct {
 type PartialError struct {
 	// Summary is the whole message, e.g. "sync finished: 3 mirrors failed".
 	Summary string
+
+	// Failed is how many mirrors failed, when the operation knows. The
+	// command line uses it for its closing line instead of counting again.
+	Failed int
 }
 
 func (e *PartialError) Error() string { return e.Summary }

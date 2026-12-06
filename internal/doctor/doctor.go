@@ -196,13 +196,16 @@ func checkExecutable(name string, recommendation string) Check {
 	_, err := exec.LookPath(name)
 
 	check := Check{
-		Name:           name,
-		Success:        err == nil,
-		Recommendation: recommendation,
+		Name:    name,
+		Success: err == nil,
 	}
 
+	// The advice is for a check that failed. Attaching it to a pass told
+	// every reader of `doctor --json` to "Install Git." on a machine that
+	// has it.
 	if err != nil {
 		check.Message = err.Error()
+		check.Recommendation = recommendation
 	}
 
 	return check

@@ -1,10 +1,17 @@
 package cli
 
-import "fmt"
+import (
+	"fmt"
 
-// printLine is the Progress sink for every command: it writes each line the
-// engines report to standard output. The library packages never print; this
-// is the one place that turns their progress into terminal output.
-func printLine(line string) {
-	fmt.Println(line)
+	"github.com/flarexes/gitback/internal/domain"
+)
+
+// printWarning is the Progress for commands that do not draw a rail (init):
+// it shows warnings and ignores everything else. The library packages never
+// print; this is where their warnings reach the terminal when there is no
+// rail to hang them on.
+func printWarning(e domain.Event) {
+	if e.Kind == domain.EventWarning {
+		fmt.Printf("[WARN] %s\n", e.Text)
+	}
 }

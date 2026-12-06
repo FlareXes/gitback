@@ -42,6 +42,17 @@ type Engine struct {
 	// Nil discards them.
 	progress domain.Progress
 
+	// stats counts what this run did to the mirrors that succeeded.
+	stats syncStats
+
+	// syncRepo brings one mirror up to date. It is syncMirror, and a field
+	// only so tests can stand in for the git work and watch the pool.
+	syncRepo SyncFunc
+
+	// fsck is the record of when each mirror last passed `git fsck`. See
+	// fsckLedger. Never nil.
+	fsck *fsckLedger
+
 	// abort stops the whole run with a cause. Set by Sync; nil when a
 	// worker is exercised directly in a test.
 	abort context.CancelCauseFunc
@@ -51,7 +62,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 
 	token, _ := config.ReadToken(paths, logger)
 
-	return &Engine{
+	e := &Engine{
 		cfg:    cfg,
 		paths:  paths,
 		logger: logger,
@@ -62,7 +73,12 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 		retryWait: 5 * time.Second,
 		now:       time.Now,
 		progress:  progress,
+		fsck:      newFsckLedger(),
 	}
+
+	e.syncRepo = e.syncMirror
+
+	return e
 }
 
 func (e *Engine) Sync(parent context.Context) error {
@@ -75,32 +91,27 @@ func (e *Engine) Sync(parent context.Context) error {
 	defer abort(nil)
 	e.abort = abort
 
+	// Read the record of past integrity checks now and write it back on
+	// every way out, so an interrupted run keeps the checks it finished.
+	e.loadFsckLedger()
+	defer e.saveFsckLedger()
+
+	e.stats.reset()
+
+	e.progress.StageStarted(domain.StageSync)
+
 	syncStartedAt := time.Now()
 
-	// Sync repositories
-	repositories, err := e.syncKind(ctx, domain.KindRepository)
-
+	// Decide what to sync first. Any problem with the inventories ends the
+	// run here, before it has done anything or touched mirrors.json.
+	repos, err := e.loadJobs()
 	if err != nil {
 		return err
 	}
 
-	// Sync Gists
-	var gists []domain.Outcome
+	repositories, gists := e.syncAll(ctx, repos)
 
-	// Skip the gist phase entirely if repos were already interrupted —
-	// starting a new phase after cancellation just repeats the burst.
-	if e.cfg.GitHub.BackupGists && ctx.Err() == nil {
-		gists, err = e.syncKind(ctx, domain.KindGist)
-		if err != nil {
-			return err
-		}
-	}
-
-	reportSyncSummary(e.progress, "Repositories", repositories)
-
-	if e.cfg.GitHub.BackupGists {
-		reportSyncSummary(e.progress, "Gists", gists)
-	}
+	e.progress.StageFinished(domain.StageSync, e.syncResult(repositories, gists))
 
 	syncCompletedAt := time.Now()
 
@@ -139,18 +150,27 @@ func (e *Engine) Sync(parent context.Context) error {
 	_, _, gistFailed := summarizeOutcomes(gists)
 	if failed := repoFailed + gistFailed; failed > 0 {
 		return &domain.PartialError{
-			Summary: fmt.Sprintf("sync finished but %d %s failed; run `gitback health` for details", failed, plural(failed, "mirror", "mirrors")),
+			Summary: fmt.Sprintf("sync finished but %s failed; run `gitback health` for details", domain.Count(failed, "mirror", "mirrors")),
+			Failed:  failed,
 		}
 	}
 
 	return nil
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
+// syncResult is the one-line summary of a sync for the person:
+// "78 mirrors · 1 cloned · 2 updated · 74 unchanged · 1 failed".
+func (e *Engine) syncResult(repositories, gists []domain.Outcome) string {
+
+	_, _, repoFailed := summarizeOutcomes(repositories)
+	_, _, gistFailed := summarizeOutcomes(gists)
+
+	return fmt.Sprintf(
+		"%s · %s · %d failed",
+		domain.Count(len(repositories)+len(gists), "mirror", "mirrors"),
+		e.stats.describe(),
+		repoFailed+gistFailed,
+	)
 }
 
 func (e *Engine) logSyncSummary(
@@ -175,6 +195,11 @@ func (e *Engine) logSyncSummary(
 			"gists_healthy":     gistHealthy,
 			"gists_interrupted": gistInterrupted,
 			"gists_failed":      gistFailed,
+
+			"mirrors_cloned":    e.stats.cloned.Load(),
+			"mirrors_updated":   e.stats.updated.Load(),
+			"mirrors_unchanged": e.stats.unchanged.Load(),
+			"mirrors_recovered": e.stats.recovered.Load(),
 		}),
 	)
 }
