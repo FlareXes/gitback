@@ -504,7 +504,7 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 		report.Recommendations = append(
 			report.Recommendations,
 			fmt.Sprintf(
-				"%d mirror(s) were mid-sync when the last run was interrupted; run `gitback sync` to finish them",
+				"%d mirror(s) were not finished when the last run was interrupted; run `gitback sync` to finish them",
 				interrupted,
 			),
 		)

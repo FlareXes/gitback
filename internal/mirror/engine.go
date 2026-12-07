@@ -113,15 +113,26 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	e.progress.StageFinished(domain.StageSync, e.syncResult(repositories, gists))
 
+	// A run that was cut short did not complete a sync, so it must not
+	// reset the clock `gitback health` checks. It keeps the finish time of
+	// the last sync that did run to the end (none, if there never was one).
+	// Read before the state is rewritten below.
 	syncCompletedAt := time.Now()
+	if ctx.Err() != nil {
+		syncCompletedAt = e.lastCompletedSync()
+	}
+
+	// What is saved covers the whole inventory. What the person was shown
+	// above is only what this run did.
+	recordedRepositories, recordedGists := e.completeRecord(repos, repositories, gists)
 
 	// Save each repo's outcome (success or failure) to mirrors.json
 	if err := store.SaveMirrors(
 		e.paths.MirrorsStateFile,
 		syncStartedAt,
 		syncCompletedAt,
-		repositories,
-		gists,
+		recordedRepositories,
+		recordedGists,
 	); err != nil {
 
 		e.logger.Emit(logging.Events.Mirror.StateSaveFailed, logging.WithError(err))
