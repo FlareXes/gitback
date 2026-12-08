@@ -130,3 +130,26 @@ func TestKeysAcrossKindsDoNotCollide(t *testing.T) {
 		t.Errorf("owner \"gist\" accepted as %+v; its Key would equal a gist's", r)
 	}
 }
+
+func TestDedupe_keepsTheFirstOfEachInOrder(t *testing.T) {
+
+	a := Repo{Kind: KindRepository, Owner: "alice", Name: "utils"}
+	b := Repo{Kind: KindRepository, Owner: "bob", Name: "utils"}
+	g := Repo{Kind: KindGist, Name: "abc123"}
+
+	got := Dedupe([]Repo{a, b, a, g, b, g})
+
+	want := []Repo{a, b, g}
+	if len(got) != len(want) {
+		t.Fatalf("Dedupe = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("Dedupe = %v, want %v", got, want)
+		}
+	}
+
+	if got := Dedupe(nil); len(got) != 0 {
+		t.Errorf("Dedupe(nil) = %v, want empty", got)
+	}
+}

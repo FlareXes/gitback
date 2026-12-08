@@ -135,3 +135,28 @@ func TestRepositoryListOptions_sendsTheConfiguredAffiliation(t *testing.T) {
 		})
 	}
 }
+
+// GitHub's pages shift when a repo is created or pushed to while they are
+// being fetched, so one repo can come back on two pages. It must be listed
+// once, or the same mirror would be synced by two workers at once.
+func TestDiscoverKind_aRepoOnTwoPagesIsListedOnce(t *testing.T) {
+
+	pages := map[int][]string{
+		0: {"https://github.com/alice/one.git", "https://github.com/alice/two.git"},
+		2: {"https://github.com/alice/two.git", "https://github.com/alice/three.git"},
+	}
+	nextOf := map[int]int{0: 2, 2: 0}
+
+	c := testClient(func(_ context.Context, next int) ([]string, *github.Response, error) {
+		return pages[next], &github.Response{NextPage: nextOf[next]}, nil
+	})
+
+	result, _, err := c.discoverKind(context.Background(), domain.KindRepository)
+	if err != nil {
+		t.Fatalf("discoverKind: %v", err)
+	}
+
+	if len(result.Repos) != 3 {
+		t.Fatalf("got %d repos, want 3: %v", len(result.Repos), result.Repos)
+	}
+}

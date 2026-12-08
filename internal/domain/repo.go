@@ -206,3 +206,27 @@ func (r Repo) RelPath() string {
 	}
 	return filepath.Join(r.Kind.DirName(), r.Owner, r.Name+mirrorSuffix)
 }
+
+// Dedupe returns repos without repeats, keeping the first of each and the
+// original order.
+//
+// A listing can name a repo twice (GitHub's pages shift when a repo is
+// created or pushed to while they are being fetched) and so can an inventory
+// someone edited by hand. Two entries for one repo would put two workers on
+// the same mirror directory at once, so every list of repos is passed through
+// here before anything works from it.
+func Dedupe(repos []Repo) []Repo {
+
+	seen := make(map[Repo]struct{}, len(repos))
+	unique := make([]Repo, 0, len(repos))
+
+	for _, repo := range repos {
+		if _, ok := seen[repo]; ok {
+			continue
+		}
+		seen[repo] = struct{}{}
+		unique = append(unique, repo)
+	}
+
+	return unique
+}

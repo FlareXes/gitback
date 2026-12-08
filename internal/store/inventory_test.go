@@ -86,3 +86,27 @@ func TestReadInventory_missingFile_isNotExist(t *testing.T) {
 		t.Errorf("err = %v, want a not-exist error", err)
 	}
 }
+
+// A repo listed twice (a hand-edited file, or an older discovery run) is read
+// once, so two workers never get the same mirror.
+func TestReadInventory_aRepoListedTwiceIsReadOnce(t *testing.T) {
+
+	path := filepath.Join(t.TempDir(), "repositories.txt")
+	text := "https://github.com/alice/utils.git\nhttps://github.com/bob/tools.git\nhttps://github.com/alice/utils.git\n"
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ReadInventory(path, domain.KindRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []domain.Repo{
+		{Kind: domain.KindRepository, Owner: "alice", Name: "utils"},
+		{Kind: domain.KindRepository, Owner: "bob", Name: "tools"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("read %+v, want %+v", got, want)
+	}
+}
