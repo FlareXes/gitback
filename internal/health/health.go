@@ -56,6 +56,16 @@ func generate(cfg *config.Config, paths store.Paths, now time.Time) (*HealthRepo
 	return report, nil
 }
 
+// couldNotInspect records a warning for something health was unable to look
+// at. A part of the backup nobody could check is not a healthy one, so this
+// also keeps the status from being "healthy" (see updateStatus). Without
+// that, the exit status stayed 0 exactly when health was blind, which is when
+// a scheduler most needs to hear about it.
+func couldNotInspect(report *HealthReport, format string, args ...any) {
+	report.Warnings = append(report.Warnings, fmt.Sprintf(format, args...))
+	report.uninspected = true
+}
+
 func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
 	data, err := store.LoadMirrors(paths.MirrorsStateFile)
@@ -70,10 +80,7 @@ func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthRep
 		} else {
 			// File exists but couldn't be read/parsed — likely
 			// corruption, distinct from "hasn't synced yet".
-			report.Warnings = append(
-				report.Warnings,
-				fmt.Sprintf("mirror state file is unreadable: %v", err),
-			)
+			couldNotInspect(report, "mirror state file is unreadable: %v", err)
 			report.Recommendations = append(
 				report.Recommendations,
 				fmt.Sprintf("inspect %s; it may be corrupted", paths.MirrorsStateFile),
@@ -142,10 +149,7 @@ func populateQuarantine(cfg *config.Config, report *HealthReport) {
 
 	repositories, gists, err := mirror.CountQuarantined(cfg)
 	if err != nil {
-		report.Warnings = append(
-			report.Warnings,
-			fmt.Sprintf("could not inspect quarantine: %v", err),
-		)
+		couldNotInspect(report, "could not inspect quarantine: %v", err)
 	}
 
 	report.Quarantine.Repositories = repositories
@@ -159,10 +163,7 @@ func populateOrphans(cfg *config.Config, paths store.Paths, report *HealthReport
 
 	orphans, err := mirror.FindOrphans(cfg, paths)
 	if err != nil {
-		report.Warnings = append(
-			report.Warnings,
-			fmt.Sprintf("could not check for orphaned mirrors: %v", err),
-		)
+		couldNotInspect(report, "could not check for orphaned mirrors: %v", err)
 	}
 
 	report.Orphaned.Mirrors = OrphanList{
@@ -184,10 +185,7 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 	if err != nil {
 		// Directory missing/unreadable is surfaced as a warning, not
 		// a fatal error — the rest of the report is still useful.
-		report.Warnings = append(
-			report.Warnings,
-			fmt.Sprintf("could not read snapshot directory: %v", err),
-		)
+		couldNotInspect(report, "could not read snapshot directory: %v", err)
 		return
 	}
 
@@ -304,10 +302,7 @@ func checkSyncFreshness(cfg *config.Config, report *HealthReport) {
 	}
 
 	if report.Sync.AgeSeconds == nil {
-		report.Warnings = append(
-			report.Warnings,
-			fmt.Sprintf("could not read the time of the last sync: %q", report.Sync.CompletedAt),
-		)
+		couldNotInspect(report, "could not read the time of the last sync: %q", report.Sync.CompletedAt)
 		return
 	}
 
@@ -409,10 +404,7 @@ func populateDisk(cfg *config.Config, report *HealthReport) {
 		if err != nil {
 			// A single unreadable path shouldn't prevent reporting
 			// disk usage for the others.
-			report.Warnings = append(
-				report.Warnings,
-				fmt.Sprintf("could not read disk usage for %s: %v", path, err),
-			)
+			couldNotInspect(report, "could not read disk usage for %s: %v", path, err)
 			continue
 		}
 
@@ -428,7 +420,7 @@ func populateDisk(cfg *config.Config, report *HealthReport) {
 
 // populateWarnings appends human-readable warnings derived from counts
 // already gathered by the populate* functions above. This is where
-// thresholds (disk space, retention) are evaluated against config.
+// thresholds (disk space) are evaluated against config.
 func populateWarnings(cfg *config.Config, report *HealthReport) {
 
 	// Failed mirrors (repositories + gists)
@@ -469,15 +461,6 @@ func populateWarnings(cfg *config.Config, report *HealthReport) {
 				),
 			)
 		}
-	}
-
-	// Snapshot retention
-	if cfg.Snapshot.KeepLast == 1 {
-
-		report.Warnings = append(
-			report.Warnings,
-			"only one snapshot retained",
-		)
 	}
 }
 
@@ -590,7 +573,7 @@ func updateStatus(cfg *config.Config, report *HealthReport) {
 
 	report.Status = "healthy"
 
-	if hasNoMirrors(report) || report.Sync.Stale || report.Snapshots.Stale {
+	if hasNoMirrors(report) || report.Sync.Stale || report.Snapshots.Stale || report.uninspected {
 		report.Status = "warning"
 	}
 
