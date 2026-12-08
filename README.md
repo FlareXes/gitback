@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/FlareXes/gitback/actions/workflows/ci.yml/badge.svg)](https://github.com/FlareXes/gitback/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/FlareXes/gitback)](https://github.com/FlareXes/gitback/releases)
-[![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8)](go.mod)
+[![Go](https://img.shields.io/badge/go-1.26%2B-00ADD8)](go.mod)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/FlareXes/gitback)
 
@@ -26,7 +26,7 @@ GitBack keeps a local, verified copy of your GitHub account: every repository an
 You need Linux, `git`, `tar` and `zstd`.
 
 ```bash
-# Install (Go 1.25+), or download a binary from the releases page
+# Install (Go 1.26+), or download a binary from the releases page
 go install github.com/flarexes/gitback/cmd/gitback@latest
 
 gitback init      # paste a GitHub token and create the config
@@ -46,7 +46,7 @@ gitback 0.7.0 · run                        2026-12-05 10:02 +01:00
 ├─ Sync
 │    + owner/new-tool  cloned
 │    x owner/big-repo  git ran out of time
-│      error  git clone: timed out after 3m0s
+│      error  git timed out after 3m0s
 │      fix    raise sync.git_timeout_minutes, or set it to 0 for no limit
 │    78 mirrors · 1 cloned · 76 unchanged · 1 failed           3m 04s
 │
