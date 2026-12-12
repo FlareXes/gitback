@@ -26,9 +26,10 @@ func inventoryOf(t *testing.T, kind domain.Kind, urls ...string) []domain.Repo {
 	return repos
 }
 
-// orphanFixture returns a Config/Paths over a disposable tree. A nil
-// repoInventory means the inventory file is never written; otherwise it
-// is a list of repository clone URLs.
+// orphanFixture returns a Config/Paths over a disposable tree with a GitHub
+// token on file, as a real run has (New refuses to build an engine without
+// one). A nil repoInventory means the inventory file is never written;
+// otherwise it is a list of repository clone URLs.
 func orphanFixture(t *testing.T, repoInventory []string) (*config.Config, store.Paths) {
 	t.Helper()
 
@@ -41,6 +42,10 @@ func orphanFixture(t *testing.T, repoInventory []string) (*config.Config, store.
 		t.Fatalf("setup: %v", err)
 	}
 
+	if err := os.WriteFile(paths.TokenFile, []byte("test-token\n"), 0600); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+
 	if repoInventory != nil {
 		if err := store.WriteInventory(paths.Inventory(domain.KindRepository), inventoryOf(t, domain.KindRepository, repoInventory...)); err != nil {
 			t.Fatalf("setup: %v", err)
@@ -48,6 +53,18 @@ func orphanFixture(t *testing.T, repoInventory []string) (*config.Config, store.
 	}
 
 	return &cfg, paths
+}
+
+// newEngine builds an engine over the fixture's tree, failing the test if
+// it cannot.
+func newEngine(t *testing.T, cfg *config.Config, paths store.Paths) *Engine {
+	t.Helper()
+
+	e, err := New(cfg, paths, nil, nil)
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	return e
 }
 
 func mkdirAll(t *testing.T, path string) {
@@ -84,7 +101,7 @@ func TestFindOrphans_mirrorAtSyncPath_isNotOrphan(t *testing.T) {
 	cfg, paths := orphanFixture(t, []string{url})
 
 	repo := inventoryOf(t, domain.KindRepository, url)[0]
-	mkdirAll(t, New(cfg, paths, nil, nil).mirrorPath(repo))
+	mkdirAll(t, newEngine(t, cfg, paths).mirrorPath(repo))
 
 	got, err := FindOrphans(cfg, paths)
 	if err != nil {

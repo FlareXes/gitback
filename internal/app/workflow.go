@@ -178,7 +178,10 @@ func (a *App) sync(ctx context.Context) error {
 
 	a.Logger.Emit(logging.Events.Sync.Started)
 
-	engine := mirror.New(a.Config, a.Paths, a.Logger, a.progress)
+	engine, err := mirror.New(a.Config, a.Paths, a.Logger, a.progress)
+	if err != nil {
+		return a.fail(logging.Events.Sync.Failed, err)
+	}
 
 	if err := engine.Sync(ctx); err != nil {
 		if domain.IsCancelled(err) {

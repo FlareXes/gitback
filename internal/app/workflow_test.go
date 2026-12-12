@@ -59,3 +59,34 @@ func TestWorkflow_logsRunStartedWithCommandAndVersion(t *testing.T) {
 		t.Errorf("run.started lacks the command or version: %s", started)
 	}
 }
+
+// With no GitHub token, sync must say so at once, as discover does, instead
+// of getting as far as the inventory (this instance has none) or trying
+// every repository and failing each one. The failure is also logged, so the
+// sync.started entry has its sync.failed.
+func TestSync_noToken_failsBeforeAnyWork(t *testing.T) {
+	t.Setenv("GITBACK_TOKEN", "")
+
+	a := instance(t, t.TempDir(), t.TempDir())
+
+	err := a.sync(context.Background())
+	if err == nil {
+		t.Fatal("sync succeeded without a token")
+	}
+	if !strings.Contains(err.Error(), "github token not configured") {
+		t.Errorf("error = %q, want it to say the token is not configured", err)
+	}
+
+	a.Close()
+
+	files, _ := filepath.Glob(filepath.Join(a.Paths.LogDir, "*"))
+	var log strings.Builder
+	for _, f := range files {
+		if data, err := os.ReadFile(f); err == nil {
+			log.Write(data)
+		}
+	}
+	if !strings.Contains(log.String(), `"event":"sync.failed"`) {
+		t.Errorf("no sync.failed entry in the log:\n%s", log.String())
+	}
+}

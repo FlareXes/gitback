@@ -66,7 +66,7 @@ func TestClassifyFsckFailure(t *testing.T) {
 // any fsck failure meant "corrupt".
 func TestRefreshMirror_gitMissingDoesNotQuarantine(t *testing.T) {
 	cfg, paths := orphanFixture(t, nil)
-	e := New(cfg, paths, nil, nil)
+	e := newEngine(t, cfg, paths)
 	repo, err := domain.ParseCloneURL(domain.KindRepository, "https://github.com/alice/utils.git")
 	if err != nil {
 		t.Fatal(err)

@@ -48,7 +48,7 @@ func newSyncEngine(t *testing.T, remote string) *Engine {
 	// paths.EnsureDirs().
 	mkdirAll(t, paths.TempDir)
 
-	e := New(cfg, paths, nil, nil)
+	e := newEngine(t, cfg, paths)
 	e.remoteURL = func(domain.Repo) string { return remote }
 
 	// The tests clone from a local path, which git treats as the "file"
@@ -105,7 +105,7 @@ func makeRemote(t *testing.T) string {
 func TestCleanupQuarantine_removesOnlyCopiesOfThisMirror(t *testing.T) {
 
 	cfg, paths := orphanFixture(t, nil)
-	e := New(cfg, paths, nil, nil)
+	e := newEngine(t, cfg, paths)
 
 	q := filepath.Join(cfg.Mirrors().QuarantineDir(), "repositories")
 

@@ -58,9 +58,15 @@ type Engine struct {
 	abort context.CancelCauseFunc
 }
 
-func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) *Engine {
+// New returns an engine ready to sync. It fails when there is no GitHub
+// token: every git call needs one, so without it each repository would fail
+// in turn and the run would only end after trying them all.
+func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) (*Engine, error) {
 
-	token, _ := config.ReadToken(paths, logger)
+	token, err := config.ReadToken(paths, logger)
+	if err != nil {
+		return nil, fmt.Errorf("read github token: %w", err)
+	}
 
 	e := &Engine{
 		cfg:    cfg,
@@ -78,7 +84,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 
 	e.syncRepo = e.syncMirror
 
-	return e
+	return e, nil
 }
 
 func (e *Engine) Sync(parent context.Context) error {

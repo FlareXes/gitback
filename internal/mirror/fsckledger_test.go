@@ -199,7 +199,7 @@ func TestSync_fsckRecordIsSavedAndReloaded(t *testing.T) {
 	}
 
 	// A new engine, as in the next day's process, starts from the file.
-	next := New(e.cfg, e.paths, nil, nil)
+	next := newEngine(t, e.cfg, e.paths)
 	next.loadFsckLedger()
 
 	if _, ok := next.fsck.lastPassed("owner/repo"); !ok {
