@@ -96,7 +96,7 @@ func DescribeExpiry(expiresAt, now time.Time) string {
 		return fmt.Sprintf("expires on %s (within a day)", date)
 	}
 
-	return fmt.Sprintf("expires on %s (in %d day(s))", date, days)
+	return fmt.Sprintf("expires on %s (in %s)", date, domain.Count(days, "day", "days"))
 }
 
 // IsUnauthorized reports whether err represents GitHub rejecting the

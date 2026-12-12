@@ -429,8 +429,8 @@ func populateWarnings(cfg *config.Config, report *HealthReport) {
 		report.Warnings = append(
 			report.Warnings,
 			fmt.Sprintf(
-				"%d mirrors unhealthy",
-				failedMirrors,
+				"%s unhealthy",
+				domain.Count(failedMirrors, "mirror", "mirrors"),
 			),
 		)
 	}
@@ -442,8 +442,8 @@ func populateWarnings(cfg *config.Config, report *HealthReport) {
 		report.Warnings = append(
 			report.Warnings,
 			fmt.Sprintf(
-				"%d mirrors quarantined",
-				quarantined,
+				"%s quarantined",
+				domain.Count(quarantined, "mirror", "mirrors"),
 			),
 		)
 	}
@@ -487,8 +487,10 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 		report.Recommendations = append(
 			report.Recommendations,
 			fmt.Sprintf(
-				"%d mirror(s) were not finished when the last run was interrupted; run `gitback sync` to finish them",
-				interrupted,
+				"%s %s not finished when the last run was interrupted; run `gitback sync` to finish %s",
+				domain.Count(interrupted, "mirror", "mirrors"),
+				domain.Form(interrupted, "was", "were"),
+				domain.Form(interrupted, "it", "them"),
 			),
 		)
 	}
@@ -511,8 +513,12 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 		report.Recommendations = append(
 			report.Recommendations,
 			fmt.Sprintf(
-				"%d mirror(s) are no longer in the inventory and will not be updated (deleted upstream, renamed, or access lost); keep them as a backup, or remove them from %s if unneeded",
-				n, cfg.Storage.MirrorRoot,
+				"%s %s no longer in the inventory and will not be updated (deleted upstream, renamed, or access lost); keep %s as a backup, or remove %s from %s if unneeded",
+				domain.Count(n, "mirror", "mirrors"),
+				domain.Form(n, "is", "are"),
+				domain.Form(n, "it", "them"),
+				domain.Form(n, "it", "them"),
+				cfg.Storage.MirrorRoot,
 			),
 		)
 	}
@@ -523,8 +529,12 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 		report.Recommendations = append(
 			report.Recommendations,
 			fmt.Sprintf(
-				"%d quarantined mirror(s) are no longer in the inventory and cannot be recovered automatically; inspect them in %s and remove them if unneeded",
-				n, cfg.Mirrors().QuarantineDir(),
+				"%s %s no longer in the inventory and cannot be recovered automatically; inspect %s in %s and remove %s if unneeded",
+				domain.Count(n, "quarantined mirror", "quarantined mirrors"),
+				domain.Form(n, "is", "are"),
+				domain.Form(n, "it", "them"),
+				cfg.Mirrors().QuarantineDir(),
+				domain.Form(n, "it", "them"),
 			),
 		)
 	}
@@ -557,8 +567,11 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 			report.Recommendations = append(
 				report.Recommendations,
 				fmt.Sprintf(
-					"gist backup is disabled, but %d existing gist mirror(s) remain at %s; gitback will not update or remove them.",
-					count, cfg.Mirrors().KindDir(domain.KindGist),
+					"gist backup is disabled, but %s %s at %s; gitback will not update or remove %s.",
+					domain.Count(count, "existing gist mirror", "existing gist mirrors"),
+					domain.Form(count, "remains", "remain"),
+					cfg.Mirrors().KindDir(domain.KindGist),
+					domain.Form(count, "it", "them"),
 				),
 			)
 		}

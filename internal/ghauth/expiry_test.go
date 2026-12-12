@@ -15,10 +15,10 @@ func TestDescribeExpiry(t *testing.T) {
 		want      string
 		notWant   string
 	}{
-		{"a week away", now.Add(7*24*time.Hour + time.Hour), "(in 7 day(s))", ""},
+		{"a week away", now.Add(7*24*time.Hour + time.Hour), "(in 7 days)", ""},
 		{"later today", now.Add(5 * time.Hour), "(within a day)", "0 day"},
 		{"expired days ago", now.Add(-3 * 24 * time.Hour), "expired on", "-"},
-		{"expired a moment ago", now.Add(-time.Second), "expired on", "day(s)"},
+		{"expired a moment ago", now.Add(-time.Second), "expired on", "day"},
 	}
 
 	for _, tt := range tests {

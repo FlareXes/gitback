@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/flarexes/gitback/internal/app"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/spf13/cobra"
 )
 
@@ -67,7 +68,7 @@ var doctorCmd = &cobra.Command{
 		// means it cannot, which is an error (status 1), not a degraded run.
 		var failure error
 		if problems > 0 {
-			failure = fmt.Errorf("doctor found %d problem(s)", problems)
+			failure = fmt.Errorf("doctor found %s", domain.Count(problems, "problem", "problems"))
 		}
 
 		return r.Verdict(failure, "all checks passed")

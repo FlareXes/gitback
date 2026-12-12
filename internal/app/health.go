@@ -35,6 +35,6 @@ func HealthResult(report *health.HealthReport) error {
 	}
 
 	return &domain.PartialError{
-		Summary: fmt.Sprintf("health status is %s (%d warnings); see the report above", report.Status, len(report.Warnings)),
+		Summary: fmt.Sprintf("health status is %s (%s); see the report above", report.Status, domain.Count(len(report.Warnings), "warning", "warnings")),
 	}
 }

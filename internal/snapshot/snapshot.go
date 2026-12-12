@@ -246,7 +246,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	if partial {
 		return &domain.PartialError{
-			Summary: fmt.Sprintf("partial snapshot created: %d mirror(s) were failing", unhealthy),
+			Summary: fmt.Sprintf("partial snapshot created: %s %s failing", domain.Count(unhealthy, "mirror", "mirrors"), domain.Form(unhealthy, "was", "were")),
 			Failed:  unhealthy,
 		}
 	}
