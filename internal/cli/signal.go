@@ -24,6 +24,11 @@ import (
 // such as withLock's deferred unlock still run cleanly — the lock is
 // released deliberately rather than only by the kernel reclaiming the
 // fd when the process exits.
+//
+// That clean-up is usually instant, but git can take a few seconds to die.
+// So the first signal only asks for it; a second one quits at once. This
+// works by handing the signals back to the system after the first: from
+// then on Ctrl+C ends the process the way it ends any program.
 func runCancelable(fn func(ctx context.Context) error) error {
 
 	ctx, stop := signal.NotifyContext(
@@ -42,9 +47,12 @@ func runCancelable(fn func(ctx context.Context) error) error {
 	go func() {
 		select {
 		case <-ctx.Done():
+			// Before the message, so anyone who sees it can already
+			// force-quit.
+			stop()
 			fmt.Fprintln(
 				os.Stderr,
-				"\n[INFO] shutdown signal received; finishing in-progress operation and releasing lock...",
+				"\n[INFO] stopping: ending git and releasing the lock (press Ctrl+C again to quit now)",
 			)
 		case <-done:
 		}
