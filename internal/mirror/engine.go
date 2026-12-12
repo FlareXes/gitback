@@ -104,6 +104,8 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	e.stats.reset()
 
+	e.removeStaleAskPassScripts()
+
 	e.progress.StageStarted(domain.StageSync)
 
 	syncStartedAt := time.Now()
