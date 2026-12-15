@@ -150,3 +150,19 @@ func TestLoad_newSettingNames(t *testing.T) {
 		t.Errorf("settings not read: %+v", *got)
 	}
 }
+
+// Settings come from config.toml only. The environment must not override
+// them, under any spelling of the name.
+func TestLoad_environmentDoesNotOverrideSettings(t *testing.T) {
+	for _, name := range []string{"SYNC.WORKERS", "SYNC_WORKERS", "sync.workers", "GITBACK_SYNC_WORKERS"} {
+		t.Setenv(name, "9")
+	}
+
+	got, err := loadText(t, "[sync]\nworkers = 3\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Sync.Workers != 3 {
+		t.Errorf("sync.workers = %d, want 3 from the file", got.Sync.Workers)
+	}
+}
