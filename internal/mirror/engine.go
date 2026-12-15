@@ -117,6 +117,12 @@ func (e *Engine) Sync(parent context.Context) error {
 		return err
 	}
 
+	// The ledger follows the inventory: a repository that is gone from it
+	// (deleted upstream, renamed, access lost, or gist backup switched off)
+	// has no business in fsck.json. Only after the inventory was read
+	// successfully, so a failure to read it never empties the ledger.
+	e.fsck.keepOnly(repos)
+
 	repositories, gists := e.syncAll(ctx, repos)
 
 	e.progress.StageFinished(domain.StageSync, e.syncResult(repositories, gists))
