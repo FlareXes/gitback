@@ -81,7 +81,8 @@ why.
 1. `cli` (`run.go`) reads `--home` and calls `app.Open`.
 2. `app.Open` resolves where files live (`store.Resolve`), creates the
    directories, loads `config.toml`, and opens the log.
-3. `cli` wraps the work in a context that Ctrl+C or SIGTERM cancels.
+3. `cli` wraps the work in a context that Ctrl+C or SIGTERM cancels. A second
+   signal ends the process at once.
 4. `app.Run` takes the lock (`store.Locker`), then claims the mirror and
    snapshot directories for this installation (`store.ClaimOwner`), so two
    setups cannot write into the same place by accident.
@@ -92,7 +93,8 @@ why.
    before doing any work, runs one pool of workers over repositories then
    gists, and records one `domain.Outcome` per repository in `mirrors.json`
    (`store.SaveMirrors`). A missing inventory is an error. It also keeps
-   `fsck.json`, the time each mirror last passed `git fsck`.
+   `fsck.json`, the time each mirror last passed `git fsck`, kept to the
+   repos the inventory lists.
 7. **snapshot**: `snapshot.Engine` verifies the mirrors, then tars,
    compresses, checksums and prunes.
 8. Every step logs started / completed / failed / interrupted through
@@ -192,3 +194,7 @@ Short records of choices that are easy to ask about later.
 | D30 | `mirrors.json` always lists every repo of the inventory. After an interrupted run, repos the pool never reached are recorded as cancelled, a cancelled repo with no mirror on disk is recorded as failed, and `sync_completed_at` keeps the finish time of the last sync that ran to the end. | A run cut short used to save only the repos it touched and stamp itself complete, so `health` and `snapshot` saw a healthy backup of two repos out of five hundred. "Interrupted" only means "not broken" when a mirror exists. |
 | D31 | A part of the backup `health` could not inspect (unreadable directory, disk usage, state file or time) raises the status to `warning`. | The exit status is what a scheduler alerts on. It used to stay 0 exactly when health was blind. |
 | D32 | A repo listed twice, by discovery or by an edited inventory, is used once (`domain.Dedupe`). | Two workers on one mirror directory would fight over its staging directory. |
+| D33 | `mirror.New` returns an error when there is no token, like `discovery.New`; `sync` logs it as `sync.failed`. | The error used to be dropped, and every repo then failed on authentication one by one. Only the absence of a token is checked: expiry is known only from a GitHub response, and `sync` makes no API call. |
+| D34 | After the first Ctrl+C or SIGTERM the signal handler is released, so a second one kills the process. Askpass scripts left by a killed run are deleted when the next sync starts. | git can take seconds to die, and the second press used to be swallowed meanwhile. A killed run cannot remove its own scripts; they hold no secret. |
+| D35 | Settings come from `config.toml` only. The environment supplies `GITBACK_HOME` and `GITBACK_TOKEN` (and the standard XDG variables); viper's `AutomaticEnv` is not used. | An undocumented `SYNC.WORKERS`-style override is a second source of truth for a backup tool. |
+| D36 | After the inventory is read, `fsck.json` drops every mirror the inventory does not list. An unreadable inventory drops nothing. | Entries for repos deleted upstream, renamed, or no longer backed up (gists off) stayed forever. |
