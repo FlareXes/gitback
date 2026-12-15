@@ -116,11 +116,13 @@ func NewWithHome(dir string, def Paths) (Paths, error) {
 
 // overlaps reports whether a and b are equal or one contains the other.
 func overlaps(a, b string) bool {
-	return within(a, b) || within(b, a)
+	return insideOrEqual(a, b) || insideOrEqual(b, a)
 }
 
-// within reports whether path is dir or lies beneath it (component-wise).
-func within(path, dir string) bool {
+// insideOrEqual reports whether path is dir or lies beneath it
+// (component-wise). Equal paths count as inside, because for overlaps the
+// same directory is the worst overlap of all.
+func insideOrEqual(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	if err != nil {
 		return false

@@ -155,13 +155,13 @@ func relationIssue(mirrorRoot, snapshotDir string) string {
 			mirrorRoot,
 		)
 
-	case within(snapshotDir, mirrorRoot):
+	case strictlyInside(mirrorRoot, snapshotDir):
 		return fmt.Sprintf(
 			"storage.mirror_root (%q) must not be inside snapshot.output_directory (%q)",
 			mirrorRoot, snapshotDir,
 		)
 
-	case within(mirrorRoot, snapshotDir):
+	case strictlyInside(snapshotDir, mirrorRoot):
 		return fmt.Sprintf(
 			"snapshot.output_directory (%q) must not be inside storage.mirror_root (%q)",
 			snapshotDir, mirrorRoot,
@@ -171,10 +171,11 @@ func relationIssue(mirrorRoot, snapshotDir string) string {
 	return ""
 }
 
-// within reports whether child lies below parent. Comparing path
-// components rather than string prefixes keeps "/data/mirrors" and
+// strictlyInside reports whether child lies below parent. Equal paths do not:
+// the caller has already refused those with a message of their own. Comparing
+// path components rather than string prefixes keeps "/data/mirrors" and
 // "/data/mirrors-snapshots" from being mistaken for parent and child.
-func within(parent, child string) bool {
+func strictlyInside(child, parent string) bool {
 
 	rel, err := filepath.Rel(parent, child)
 	if err != nil {
