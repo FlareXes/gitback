@@ -152,7 +152,7 @@ func (a *App) discover(ctx context.Context) error {
 
 	client, err := discovery.New(a.Config, a.Paths, a.Logger, a.progress)
 	if err != nil {
-		return err
+		return a.fail(logging.Events.GitHub.DiscoveryFailed, err)
 	}
 
 	if err := client.Discover(ctx); err != nil {

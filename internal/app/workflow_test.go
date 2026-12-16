@@ -90,3 +90,34 @@ func TestSync_noToken_failsBeforeAnyWork(t *testing.T) {
 		t.Errorf("no sync.failed entry in the log:\n%s", log.String())
 	}
 }
+
+// A discovery that cannot even start (no token) is logged as failed, so the
+// discovery_started entry has its pair, as it does for every other failure.
+func TestDiscover_noToken_isLoggedAsFailed(t *testing.T) {
+	t.Setenv("GITBACK_TOKEN", "")
+
+	a := instance(t, t.TempDir(), t.TempDir())
+
+	err := a.discover(context.Background())
+	if err == nil {
+		t.Fatal("discover succeeded without a token")
+	}
+	if !strings.Contains(err.Error(), "github token not configured") {
+		t.Errorf("error = %q, want it to say the token is not configured", err)
+	}
+
+	a.Close()
+
+	files, _ := filepath.Glob(filepath.Join(a.Paths.LogDir, "*"))
+	var log strings.Builder
+	for _, f := range files {
+		if data, err := os.ReadFile(f); err == nil {
+			log.Write(data)
+		}
+	}
+	for _, event := range []string{"github.discovery_started", "github.discovery_failed"} {
+		if !strings.Contains(log.String(), `"event":"`+event+`"`) {
+			t.Errorf("no %s entry in the log:\n%s", event, log.String())
+		}
+	}
+}
