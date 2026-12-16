@@ -2,9 +2,10 @@
 // the repositories, the gists and mirrors.json, plus a .sha256 file next to
 // it so a restore can prove the archive is intact.
 //
-// Create runs five steps: verify the mirrors, create the tar archive,
-// compress it, write the checksum, then apply the retention policy (delete
-// all but the newest N snapshots, when N is set). Unless forced, it refuses
+// Create runs four steps: verify the mirrors, write the archive (tar piped
+// into zstd, so the uncompressed tar never exists on disk), write the
+// checksum, then apply the retention policy (delete all but the newest N
+// snapshots, when N is set). Unless forced, it refuses
 // to snapshot while mirrors are failing, because a snapshot of broken
 // mirrors looks like a backup and is not one.
 //

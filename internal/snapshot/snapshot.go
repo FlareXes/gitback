@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -85,23 +86,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	timestamp := domain.FileStamp(e.now())
 
-	tarFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, timestamp+".tar")
 	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, archiveName(timestamp, partial))
 	checksumFile := archiveFile + ".sha256"
-
-	// check if tarFile already exists to avoid collision
-	if _, err := os.Stat(tarFile); err == nil {
-
-		errMsg := fmt.Errorf("temporary archive already exists: %s", tarFile)
-
-		e.logger.Emit(
-			logging.Events.Snapshot.CollisionDetected,
-			logging.WithError(errMsg),
-			logging.WithCause(domain.CauseAlreadyExists),
-		)
-
-		return errMsg
-	}
 
 	// check if archiveFile already exists to avoid collision
 	if _, err := os.Stat(archiveFile); err == nil {
@@ -123,44 +109,31 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// matters most when the disk is full.
 	completed := false
 	defer func() {
-		_ = os.Remove(tarFile) // intermediate, always removed
 		if !completed {
 			_ = os.Remove(archiveFile)
 			_ = os.Remove(checksumFile)
 		}
 	}()
 
-	// Create the intermediate file ourselves, owner-only and refusing to
-	// reuse an existing one, so the archive is never readable by others
-	// (tar would otherwise follow the process umask) and a file that appeared
-	// since the check above is not overwritten.
-	if err := createPrivateFile(tarFile); err != nil {
-		return err
-	}
-
-	// Create tar archive.
+	// tar streams into zstd, which writes the archive: the uncompressed tar
+	// never exists on disk, so the space needed is the archive's own size,
+	// not that plus a full copy of the mirrors.
 	e.logger.Emit(logging.Events.Snapshot.ArchiveStarted)
 
 	e.progress.Working("creating archive")
 
-	if err := e.createTar(ctx, tarFile); err != nil {
+	if err := e.writeArchive(ctx, archiveFile); err != nil {
 		return err
 	}
+
+	archiveSize := fileSize(archiveFile)
 
 	e.logger.Emit(
 		logging.Events.Snapshot.ArchiveCompleted,
 		logging.WithDetails(map[string]any{
-			"archive": tarFile,
+			"archive":    archiveFile,
+			"size_bytes": archiveSize,
 		}))
-
-	// Compress archive.
-	e.logger.Emit(logging.Events.Snapshot.CompressionStarted)
-
-	e.progress.Working("compressing archive")
-
-	if err := e.compress(ctx, tarFile, archiveFile); err != nil {
-		return err
-	}
 
 	// A snapshot is only a backup if it can be read back. Test the
 	// compressed file before it is checksummed and before retention can
@@ -175,16 +148,6 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		logging.Events.Snapshot.ArchiveTested,
 		logging.WithDuration(time.Since(testStarted)),
 		logging.WithDetails(map[string]any{"archive": archiveFile}),
-	)
-
-	archiveSize := fileSize(archiveFile)
-
-	e.logger.Emit(
-		logging.Events.Snapshot.CompressionCompleted,
-		logging.WithDetails(map[string]any{
-			"archive":    archiveFile,
-			"size_bytes": archiveSize,
-		}),
 	)
 
 	// Generate checksum.
@@ -344,7 +307,8 @@ func failedKeys(outcomes []domain.Outcome) []string {
 	return keys
 }
 
-// Create a tar archive containing:
+// tarArgs builds the tar command line for an archive, written to stdout,
+// containing:
 //
 //	<mirror_root>/repositories/
 //	<mirror_root>/gists/          (only if it exists)
@@ -355,12 +319,12 @@ func failedKeys(outcomes []domain.Outcome) []string {
 // (quarantined copies, the ownership marker, whatever a future version
 // adds) stays out of snapshots without anyone having to remember to
 // exclude it. Member paths keep the "<mirror_root name>/..." prefix.
-func (e *Engine) createTar(ctx context.Context, output string) error {
+func (e *Engine) tarArgs() ([]string, error) {
 
 	mirrorRoot := e.cfg.Storage.MirrorRoot
 	parent := filepath.Dir(mirrorRoot)
 
-	args := []string{"-cf", output, "-C", parent}
+	args := []string{"-cf", "-", "-C", parent}
 
 	for _, dir := range []string{
 		e.cfg.Mirrors().KindDir(domain.KindRepository),
@@ -377,12 +341,12 @@ func (e *Engine) createTar(ctx context.Context, output string) error {
 		// Not "missing" — we can't tell what's there, so don't guess
 		// and risk a snapshot that silently lacks data.
 		if err != nil {
-			return fmt.Errorf("inspect %s: %w", dir, err)
+			return nil, fmt.Errorf("inspect %s: %w", dir, err)
 		}
 
 		member, err := filepath.Rel(parent, dir)
 		if err != nil {
-			return fmt.Errorf("archive path for %s: %w", dir, err)
+			return nil, fmt.Errorf("archive path for %s: %w", dir, err)
 		}
 
 		args = append(args, member)
@@ -396,55 +360,88 @@ func (e *Engine) createTar(ctx context.Context, output string) error {
 		filepath.Base(e.paths.MirrorsStateFile),
 	)
 
-	cmd := exec.CommandContext(ctx, "tar", args...)
+	return args, nil
+}
 
-	out, err := cmd.CombinedOutput()
+// writeArchive writes the snapshot to archiveFile: tar's output goes straight
+// into zstd's input through a pipe, and zstd writes the file. The file is
+// created here, owner-only and refusing to reuse an existing one, so the
+// archive is never readable by others (the process umask does not apply) and
+// one that appeared since the collision check is not overwritten.
+//
+// If either program fails the archive is not usable. When zstd fails, tar then
+// dies on the closed pipe, so zstd's error is the cause and is the one
+// reported. When tar fails, zstd happily finishes a valid but truncated
+// archive, so tar's failure must not be missed.
+func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
+
+	args, err := e.tarArgs()
 	if err != nil {
+		return err
+	}
 
-		// A cancelled run is an interruption, not a tar failure.
-		if ctx.Err() != nil {
-			return fmt.Errorf("tar interrupted: %w", ctx.Err())
-		}
+	out, err := os.OpenFile(archiveFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
 
+	pipeRead, pipeWrite, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer pipeRead.Close()
+	defer pipeWrite.Close()
+
+	var tarOut, zstdOut bytes.Buffer
+
+	tar := exec.CommandContext(ctx, "tar", args...)
+	tar.Stdout = pipeWrite
+	tar.Stderr = &tarOut
+
+	zstd := exec.CommandContext(ctx, "zstd", "-T2", "-q", "-c", "-")
+	zstd.Stdin = pipeRead
+	zstd.Stdout = out
+	zstd.Stderr = &zstdOut
+
+	if err := zstd.Start(); err != nil {
+		return fmt.Errorf("start zstd: %w", err)
+	}
+
+	if err := tar.Start(); err != nil {
+		// Closing the write end lets zstd see end of input and exit.
+		pipeWrite.Close()
+		_ = zstd.Wait()
+		return fmt.Errorf("start tar: %w", err)
+	}
+
+	// The children hold their own ends. Ours must go, or zstd would never
+	// see the end of tar's output.
+	pipeWrite.Close()
+	pipeRead.Close()
+
+	tarErr := tar.Wait()
+	zstdErr := zstd.Wait()
+
+	// A cancelled run is an interruption, not a tool failure.
+	if ctx.Err() != nil {
+		return fmt.Errorf("archive interrupted: %w", ctx.Err())
+	}
+
+	if zstdErr != nil {
 		return store.ExecDiskFull(
-			fmt.Errorf("tar failed: %s", strings.TrimSpace(string(out))),
-			out,
-			filepath.Dir(output),
+			fmt.Errorf("zstd failed: %s", strings.TrimSpace(zstdOut.String())),
+			zstdOut.Bytes(),
+			filepath.Dir(archiveFile),
 		)
+	}
+
+	// tar only reads the mirrors, so a full disk cannot be why it failed.
+	if tarErr != nil {
+		return fmt.Errorf("tar failed: %s", strings.TrimSpace(tarOut.String()))
 	}
 
 	return nil
-}
-
-// Compress a tar archive using zstd.
-// compress turns tarFile into archiveFile. The output is named explicitly
-// because a partial snapshot is not simply "<tar>.zst".
-func (e *Engine) compress(ctx context.Context, tarFile, archiveFile string) error {
-
-	cmd := exec.CommandContext(
-		ctx,
-		"zstd",
-		"-T2",
-		"-o", archiveFile,
-		tarFile,
-	)
-
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-
-		if ctx.Err() != nil {
-			return fmt.Errorf("zstd interrupted: %w", ctx.Err())
-		}
-
-		return store.ExecDiskFull(
-			fmt.Errorf("zstd failed: %s", strings.TrimSpace(string(out))),
-			out,
-			filepath.Dir(tarFile),
-		)
-	}
-
-	// zstd copies the input file's mode today; do not depend on that.
-	return os.Chmod(archiveFile, 0o600)
 }
 
 // testArchive runs `zstd -t` on the finished archive, which decompresses it
@@ -463,18 +460,6 @@ func (e *Engine) testArchive(ctx context.Context, archiveFile string) error {
 	}
 
 	return nil
-}
-
-// createPrivateFile creates path with mode 0600 and fails if it already
-// exists.
-func createPrivateFile(path string) error {
-
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-
-	return f.Close()
 }
 
 // fileSize is the size of path in bytes, or 0 if it cannot be read. It is

@@ -20,6 +20,21 @@ import (
 // A snapshot that dies partway (here: zstd hits a full disk after writing
 // part of its output) must leave no .tar, .zst or .sha256 behind, and
 // must be reported as disk full.
+// fakeZstd puts a stand-in zstd first on PATH. Asked to compress (-c, stdin to
+// stdout) it runs compress; asked to test an archive (-t) it runs test. Both
+// are shell snippets; "cat" copies, as a compressor that found nothing to
+// squeeze would.
+func fakeZstd(t *testing.T, compress, test string) {
+	t.Helper()
+
+	shim := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in\n*-t*)\n" + test + "\n;;\n*)\n" + compress + "\n;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 
 	if _, err := exec.LookPath("tar"); err != nil {
@@ -42,16 +57,10 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fake zstd: write a partial output next to the input (the tar file
-	// is the LAST argument; earlier ones are flags like -T2), then fail
-	// like a full disk.
-	shim := t.TempDir()
-	script := "#!/bin/sh\nfor f; do :; done\nhead -c 10 \"$f\" > \"$f.zst\"\n" +
-		"echo 'zstd: write error : No space left on device' >&2\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Fake zstd: write a little of the archive, then fail like a full disk.
+	fakeZstd(t,
+		"head -c 10\necho 'zstd: write error : No space left on device' >&2\nexit 1",
+		"exit 0")
 
 	logger, err := logging.New(paths.LogDir, "", 0, 0)
 	if err != nil {
@@ -79,7 +88,7 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 // things that live under mirror_root (quarantined copies, the ownership
 // marker) must stay out, and a GitHub owner that happens to be called
 // "quarantine" must not be mistaken for the quarantine directory.
-func TestCreateTar_archivesOnlyMirrorData(t *testing.T) {
+func TestTarArgs_archivesOnlyMirrorData(t *testing.T) {
 
 	if _, err := exec.LookPath("tar"); err != nil {
 		t.Skip("tar not installed")
@@ -121,11 +130,23 @@ func TestCreateTar_archivesOnlyMirrorData(t *testing.T) {
 				}
 			}
 
-			out := filepath.Join(t.TempDir(), "snap.tar")
-
-			if err := New(&cfg, paths, nil, nil).createTar(context.Background(), out); err != nil {
-				t.Fatalf("createTar() error = %v", err)
+			args, err := New(&cfg, paths, nil, nil).tarArgs()
+			if err != nil {
+				t.Fatalf("tarArgs() error = %v", err)
 			}
+
+			// The archive goes to stdout, to be piped into zstd.
+			out := filepath.Join(t.TempDir(), "snap.tar")
+			file, err := os.Create(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("tar", args...)
+			cmd.Stdout = file
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("tar: %v", err)
+			}
+			file.Close()
 
 			listing, err := exec.Command("tar", "-tf", out).Output()
 			if err != nil {
@@ -160,14 +181,7 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 		t.Skip("tar not installed")
 	}
 
-	// A stand-in zstd that honours "-o OUTPUT INPUT", the way snapshot calls
-	// the real one, so this test needs no zstd binary.
-	shim := t.TempDir()
-	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\n"
-	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeZstd(t, "cat", "exit 0")
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
@@ -231,12 +245,7 @@ func TestCreate_snapshotFilesAreOwnerOnly(t *testing.T) {
 		t.Skip("tar not installed")
 	}
 
-	shim := t.TempDir()
-	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\nchmod 644 \"$out\"\n"
-	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeZstd(t, "cat", "exit 0")
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
@@ -280,12 +289,7 @@ func TestCreate_archiveFailingItsTestIsRejected(t *testing.T) {
 		t.Skip("tar not installed")
 	}
 
-	shim := t.TempDir()
-	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\nif [ -n \"$test\" ]; then echo 'Decoding error' >&2; exit 1; fi\ncp \"$1\" \"$out\"\n"
-	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeZstd(t, "cat", "echo 'Decoding error' >&2\nexit 1")
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
@@ -324,12 +328,7 @@ func TestCreate_logsSizeIntegrityTestAndDigest(t *testing.T) {
 		t.Skip("tar not installed")
 	}
 
-	shim := t.TempDir()
-	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\n"
-	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeZstd(t, "cat", "exit 0")
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
@@ -403,13 +402,7 @@ func TestCreate_reportsItsStage(t *testing.T) {
 		t.Skip("tar not installed")
 	}
 
-	// A stand-in zstd that copies, as in the owner-only test above.
-	shim := t.TempDir()
-	script := "#!/bin/sh\nout=\ntest=\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = -o ]; then out=$2; shift; fi\n  if [ \"$1\" = -t ]; then test=1; fi\n  shift\ndone\n[ -n \"$test\" ] && exit 0\ncp \"$1\" \"$out\"\n"
-	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeZstd(t, "cat", "exit 0")
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
@@ -453,5 +446,120 @@ func TestCreate_reportsItsStage(t *testing.T) {
 	}
 	if !strings.HasSuffix(result, " · verified") {
 		t.Errorf("the result should say it was verified, got %q", result)
+	}
+}
+
+// snapshotFixture is a machine with one empty mirror tree and a state file,
+// ready for Create.
+func snapshotFixture(t *testing.T) (config.Config, store.Paths) {
+	t.Helper()
+
+	paths := store.NewWithRoot(t.TempDir())
+	cfg := config.Default(paths)
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SaveMirrors(paths.MirrorsStateFile, time.Now(), time.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	return cfg, paths
+}
+
+// The uncompressed tar is never written to disk: while zstd runs, the only
+// file in the snapshot directory is the archive being made. This is what keeps
+// the space needed at the archive's size, not that plus a full copy.
+func TestCreate_theUncompressedTarNeverTouchesTheDisk(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	cfg, paths := snapshotFixture(t)
+
+	seen := filepath.Join(t.TempDir(), "seen")
+	t.Setenv("SNAPSHOT_DIR", cfg.Snapshot.OutputDirectory)
+	t.Setenv("SEEN", seen)
+	fakeZstd(t, `ls "$SNAPSHOT_DIR" > "$SEEN"`+"\ncat", "exit 0")
+
+	if err := New(&cfg, paths, nil, nil).Create(context.Background(), false); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	data, err := os.ReadFile(seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := strings.Fields(string(data))
+	if len(names) != 1 || !strings.HasSuffix(names[0], ".tar.zst") {
+		t.Errorf("while zstd ran the snapshot directory held %v, want only the archive being written", names)
+	}
+}
+
+// tar failing (here: it is not allowed to read what it is asked to archive)
+// must fail the snapshot, although zstd then finishes a valid archive of the
+// truncated stream. Nothing may be left behind.
+func TestCreate_tarFailingFailsTheSnapshot(t *testing.T) {
+
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar not installed")
+	}
+
+	cfg, paths := snapshotFixture(t)
+
+	shim := t.TempDir()
+	if err := os.WriteFile(filepath.Join(shim, "tar"), []byte("#!/bin/sh\nhead -c 5 /dev/zero\necho 'tar: cannot read it' >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeZstd(t, "cat", "exit 0")
+
+	err := New(&cfg, paths, nil, nil).Create(context.Background(), false)
+	if err == nil || !strings.Contains(err.Error(), "tar failed") {
+		t.Fatalf("Create() error = %v, want a tar failure", err)
+	}
+
+	entries, _ := os.ReadDir(cfg.Snapshot.OutputDirectory)
+	if len(entries) != 0 {
+		t.Errorf("failed snapshot left %d file(s) behind", len(entries))
+	}
+}
+
+// With the real zstd, the archive is a genuine .tar.zst that unpacks with the
+// commands the README gives.
+func TestCreate_realZstdRoundTrip(t *testing.T) {
+
+	for _, tool := range []string{"tar", "zstd"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not installed")
+		}
+	}
+
+	cfg, paths := snapshotFixture(t)
+
+	member := filepath.Join(cfg.Mirrors().KindDir(domain.KindRepository), "acme", "api.git", "HEAD")
+	if err := os.MkdirAll(filepath.Dir(member), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(member, []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := New(&cfg, paths, nil, nil).Create(context.Background(), false); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	archives, _ := filepath.Glob(filepath.Join(cfg.Snapshot.OutputDirectory, "*.tar.zst"))
+	if len(archives) != 1 {
+		t.Fatalf("expected one archive, got %v", archives)
+	}
+
+	out, err := exec.Command("sh", "-c", `zstd -dc "$1" | tar -tf -`, "sh", archives[0]).Output()
+	if err != nil {
+		t.Fatalf("unpack: %v", err)
+	}
+	if !strings.Contains(string(out), "repositories/acme/api.git/HEAD") {
+		t.Errorf("archive does not hold the mirror:\n%s", out)
 	}
 }
