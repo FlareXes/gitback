@@ -199,12 +199,6 @@ func ReadConfig(paths store.Paths, cfg *Config) error {
 		return err
 	}
 
-	// A setting an earlier GitBack accepted under another name gets its own
-	// message, ahead of the generic one, so the fix is obvious.
-	if err := renamedSettingsError(paths.ConfigFile, v.IsSet); err != nil {
-		return err
-	}
-
 	// Exact: a key GitBack does not know is an error, not something to skip.
 	// A typo such as `retry_atempts` or `prune = true` under the wrong table
 	// would otherwise leave the default in force while the file reads as if
