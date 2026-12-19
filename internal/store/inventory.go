@@ -42,7 +42,8 @@ func WriteInventory(path string, repos []domain.Repo) error {
 // ReadInventory reads an inventory file of the given kind. Blank lines are
 // skipped. A line that is not a valid clone URL for that kind is an error
 // that names the file and line: guessing would back up the wrong thing, and
-// skipping would silently stop backing something up.
+// skipping would silently stop backing something up. A repo listed more than
+// once is returned once.
 func ReadInventory(path string, kind domain.Kind) ([]domain.Repo, error) {
 
 	file, err := os.Open(path)
@@ -81,5 +82,5 @@ func ReadInventory(path string, kind domain.Kind) ([]domain.Repo, error) {
 		)
 	}
 
-	return repos, nil
+	return domain.Dedupe(repos), nil
 }

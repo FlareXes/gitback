@@ -70,6 +70,24 @@ func (l *fsckLedger) forget(key string) {
 	delete(l.verified, key)
 }
 
+// keepOnly drops the record of every mirror that is not in repos, so the
+// ledger never holds a repository the inventory no longer lists.
+func (l *fsckLedger) keepOnly(repos []domain.Repo) {
+	listed := make(map[string]bool, len(repos))
+	for _, repo := range repos {
+		listed[repo.Key()] = true
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	for key := range l.verified {
+		if !listed[key] {
+			delete(l.verified, key)
+		}
+	}
+}
+
 func (l *fsckLedger) snapshot() map[string]time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()

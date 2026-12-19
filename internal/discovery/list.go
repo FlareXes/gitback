@@ -160,7 +160,7 @@ func (c *Client) discoverKind(ctx context.Context, kind domain.Kind) (DiscoverRe
 	}
 
 	return DiscoverResult{
-		Repos:     all,
+		Repos:     domain.Dedupe(all),
 		RateLimit: lastResponse.Rate,
 	}, lastResponse, nil
 }

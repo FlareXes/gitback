@@ -78,8 +78,8 @@ func (a *App) Close() {
 	// where the person is looking, because the log cannot.
 	if count, err := a.Logger.WriteFailures(); count > 0 {
 		a.progress.Warnf(
-			"%d log line(s) could not be written to %s: %v. The run is not affected, but its record is incomplete.",
-			count, a.Paths.LogDir, err,
+			"%s could not be written to %s: %v. The run is not affected, but its record is incomplete.",
+			domain.Count(count, "log line", "log lines"), a.Paths.LogDir, err,
 		)
 	}
 

@@ -187,10 +187,13 @@ func cleanPath(path string) string {
 	return filepath.Clean(path)
 }
 
+// ReadConfig fills cfg from the config file and nothing else. The only
+// environment variables GitBack reads are GITBACK_HOME and GITBACK_TOKEN
+// (plus the standard XDG ones for where files live), so a setting never comes
+// from the environment: what is in config.toml is what runs.
 func ReadConfig(paths store.Paths, cfg *Config) error {
 	v := viper.New()
 	v.SetConfigFile(paths.ConfigFile)
-	v.AutomaticEnv()
 
 	if err := v.ReadInConfig(); err != nil {
 		return err

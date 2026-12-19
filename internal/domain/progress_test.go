@@ -46,3 +46,14 @@ func TestCount(t *testing.T) {
 		}
 	}
 }
+
+func TestForm(t *testing.T) {
+	for _, tt := range []struct {
+		n    int
+		want string
+	}{{0, "are"}, {1, "is"}, {2, "are"}} {
+		if got := Form(tt.n, "is", "are"); got != tt.want {
+			t.Errorf("Form(%d) = %q, want %q", tt.n, got, tt.want)
+		}
+	}
+}

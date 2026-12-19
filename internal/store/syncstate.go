@@ -21,6 +21,9 @@ type MirrorState struct {
 	Gists        []domain.Outcome `json:"gists"`
 }
 
+// SaveMirrors writes mirrors.json. syncCompletedAt is when the last sync that
+// ran to the end finished; pass the zero time when there has been none, and
+// the field is left out.
 func SaveMirrors(
 	path string,
 	syncStartedAt time.Time,
@@ -30,11 +33,14 @@ func SaveMirrors(
 ) error {
 
 	data := MirrorState{
-		GeneratedAt:     domain.Wall(time.Now()),
-		SyncStartedAt:   domain.Wall(syncStartedAt),
-		SyncCompletedAt: domain.Wall(syncCompletedAt),
-		Repositories:    repositories,
-		Gists:           gists,
+		GeneratedAt:   domain.Wall(time.Now()),
+		SyncStartedAt: domain.Wall(syncStartedAt),
+		Repositories:  repositories,
+		Gists:         gists,
+	}
+
+	if !syncCompletedAt.IsZero() {
+		data.SyncCompletedAt = domain.Wall(syncCompletedAt)
 	}
 
 	return AtomicWriteFile(

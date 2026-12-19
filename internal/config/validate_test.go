@@ -185,3 +185,22 @@ func TestLoad_cleansConfiguredPaths(t *testing.T) {
 		t.Errorf("OutputDirectory = %q, want %q", got.Snapshot.OutputDirectory, want)
 	}
 }
+
+// Equal paths are not "inside": storage.mirror_root equal to the snapshot
+// directory is reported by its own message, before this is asked.
+func TestStrictlyInside(t *testing.T) {
+	for _, tt := range []struct {
+		child, parent string
+		want          bool
+	}{
+		{"/data/a", "/data/a", false},
+		{"/data/a/b", "/data/a", true},
+		{"/data/a", "/data/a/b", false},
+		{"/data/mirrors-snapshots", "/data/mirrors", false}, // a string prefix is not a parent
+		{"/other", "/data/a", false},
+	} {
+		if got := strictlyInside(tt.child, tt.parent); got != tt.want {
+			t.Errorf("strictlyInside(%q, %q) = %v, want %v", tt.child, tt.parent, got, tt.want)
+		}
+	}
+}

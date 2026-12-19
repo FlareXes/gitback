@@ -58,9 +58,15 @@ type Engine struct {
 	abort context.CancelCauseFunc
 }
 
-func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) *Engine {
+// New returns an engine ready to sync. It fails when there is no GitHub
+// token: every git call needs one, so without it each repository would fail
+// in turn and the run would only end after trying them all.
+func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) (*Engine, error) {
 
-	token, _ := config.ReadToken(paths, logger)
+	token, err := config.ReadToken(paths, logger)
+	if err != nil {
+		return nil, fmt.Errorf("read github token: %w", err)
+	}
 
 	e := &Engine{
 		cfg:    cfg,
@@ -78,7 +84,7 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 
 	e.syncRepo = e.syncMirror
 
-	return e
+	return e, nil
 }
 
 func (e *Engine) Sync(parent context.Context) error {
@@ -98,6 +104,8 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	e.stats.reset()
 
+	e.removeStaleAskPassScripts()
+
 	e.progress.StageStarted(domain.StageSync)
 
 	syncStartedAt := time.Now()
@@ -109,19 +117,36 @@ func (e *Engine) Sync(parent context.Context) error {
 		return err
 	}
 
+	// The ledger follows the inventory: a repository that is gone from it
+	// (deleted upstream, renamed, access lost, or gist backup switched off)
+	// has no business in fsck.json. Only after the inventory was read
+	// successfully, so a failure to read it never empties the ledger.
+	e.fsck.keepOnly(repos)
+
 	repositories, gists := e.syncAll(ctx, repos)
 
 	e.progress.StageFinished(domain.StageSync, e.syncResult(repositories, gists))
 
+	// A run that was cut short did not complete a sync, so it must not
+	// reset the clock `gitback health` checks. It keeps the finish time of
+	// the last sync that did run to the end (none, if there never was one).
+	// Read before the state is rewritten below.
 	syncCompletedAt := time.Now()
+	if ctx.Err() != nil {
+		syncCompletedAt = e.lastCompletedSync()
+	}
+
+	// What is saved covers the whole inventory. What the person was shown
+	// above is only what this run did.
+	recordedRepositories, recordedGists := e.completeRecord(repos, repositories, gists)
 
 	// Save each repo's outcome (success or failure) to mirrors.json
 	if err := store.SaveMirrors(
 		e.paths.MirrorsStateFile,
 		syncStartedAt,
 		syncCompletedAt,
-		repositories,
-		gists,
+		recordedRepositories,
+		recordedGists,
 	); err != nil {
 
 		e.logger.Emit(logging.Events.Mirror.StateSaveFailed, logging.WithError(err))

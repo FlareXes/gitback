@@ -226,3 +226,22 @@ func TestSync_emptyInventoryIsNotAnError(t *testing.T) {
 		t.Fatalf("Sync() with an empty inventory = %v, want nil", err)
 	}
 }
+
+// Every git call needs the token, so an engine without one must not be
+// built: the run would otherwise fail every repository one by one.
+func TestNew_noToken_isRefused(t *testing.T) {
+	t.Setenv("GITBACK_TOKEN", "")
+
+	cfg, paths := orphanFixture(t, nil)
+	if err := os.Remove(paths.TokenFile); err != nil {
+		t.Fatal(err)
+	}
+
+	e, err := New(cfg, paths, nil, nil)
+	if err == nil {
+		t.Fatalf("New succeeded without a token: %v", e)
+	}
+	if !strings.Contains(err.Error(), "github token not configured") {
+		t.Errorf("error = %q, want it to say the token is not configured", err)
+	}
+}

@@ -114,11 +114,18 @@ func (p Progress) Working(text string) {
 	p.Emit(Event{Kind: EventWorking, Text: text})
 }
 
+// Form picks the word that agrees with n: one when n is 1, many otherwise.
+// It serves the verbs and pronouns that go with a count, which Count cannot:
+// Form(n, "is", "are"), Form(n, "it", "them").
+func Form(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // Count writes n with the right form of a noun: "1 repository",
 // "3 repositories".
 func Count(n int, one, many string) string {
-	if n == 1 {
-		return fmt.Sprintf("%d %s", n, one)
-	}
-	return fmt.Sprintf("%d %s", n, many)
+	return fmt.Sprintf("%d %s", n, Form(n, one, many))
 }

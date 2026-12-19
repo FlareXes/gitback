@@ -2,6 +2,7 @@ package mirror
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -199,10 +200,90 @@ func TestSync_fsckRecordIsSavedAndReloaded(t *testing.T) {
 	}
 
 	// A new engine, as in the next day's process, starts from the file.
-	next := New(e.cfg, e.paths, nil, nil)
+	next := newEngine(t, e.cfg, e.paths)
 	next.loadFsckLedger()
 
 	if _, ok := next.fsck.lastPassed("owner/repo"); !ok {
 		t.Error("a new engine did not read the saved record")
+	}
+}
+
+func TestFsckLedger_keepOnly(t *testing.T) {
+
+	t0 := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+
+	l := newFsckLedger()
+	l.passed("owner/kept", t0)
+	l.passed("owner/gone", t0)
+	l.passed("gist/abc111", t0)
+
+	repos := inventoryOf(t, domain.KindRepository, "https://github.com/owner/kept.git")
+	l.keepOnly(repos)
+
+	got := l.snapshot()
+	if len(got) != 1 || !got["owner/kept"].Equal(t0) {
+		t.Errorf("ledger = %v, want only owner/kept at %v", got, t0)
+	}
+}
+
+// fsck.json follows the inventory: after a sync, it holds no mirror the
+// inventory does not list, whether that is a repository gone from GitHub or a
+// gist whose backup was switched off.
+func TestSync_fsckStateDropsMirrorsNotInTheInventory(t *testing.T) {
+
+	fn := func(context.Context, domain.Repo) error { return nil }
+	e := poolEngine(t, 1, []string{fastRepo}, []string{gistOne}, fn)
+	e.cfg.Sync.FsckIntervalDays = 30
+	e.cfg.GitHub.BackupGists = false
+
+	t0 := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	if err := store.SaveFsckState(e.paths.FsckStateFile, t0, map[string]time.Time{
+		"owner/fast":  t0, // listed
+		"owner/gone":  t0, // deleted upstream
+		"gist/abc111": t0, // listed, but gists are switched off
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.Sync(t.Context()); err != nil {
+		t.Fatalf("Sync() = %v", err)
+	}
+
+	got, err := store.LoadFsckState(e.paths.FsckStateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got["owner/fast"].Equal(t0) {
+		t.Errorf("fsck.json = %v, want only owner/fast at %v", got, t0)
+	}
+}
+
+// A failure to read the inventory must not empty the ledger: nothing is known
+// about what the inventory lists, so nothing is dropped.
+func TestSync_fsckStateIsKeptWhenTheInventoryCannotBeRead(t *testing.T) {
+
+	fn := func(context.Context, domain.Repo) error { return nil }
+	e := poolEngine(t, 1, []string{fastRepo}, nil, fn)
+	e.cfg.Sync.FsckIntervalDays = 30
+
+	if err := os.Remove(e.paths.Inventory(domain.KindRepository)); err != nil {
+		t.Fatal(err)
+	}
+
+	t0 := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	if err := store.SaveFsckState(e.paths.FsckStateFile, t0, map[string]time.Time{"owner/fast": t0}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.Sync(t.Context()); err == nil {
+		t.Fatal("Sync() succeeded without an inventory")
+	}
+
+	got, err := store.LoadFsckState(e.paths.FsckStateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Errorf("fsck.json = %v, want owner/fast kept", got)
 	}
 }

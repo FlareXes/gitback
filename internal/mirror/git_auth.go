@@ -2,9 +2,25 @@ package mirror
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 )
 
+// askPassPattern names the helper scripts createAskPassScript writes, so the
+// sweep below finds exactly those.
+const askPassPattern = "gitback-askpass-*"
+
+// chmodScript makes the helper script executable. A variable so a test can
+// make it fail.
+var chmodScript = os.Chmod
+
+// createAskPassScript writes the helper git runs to get the credentials: it
+// answers the username prompt with a fixed name and the password prompt with
+// the token, which it reads from git's environment (see gitEnv), so the token
+// never appears in the script, in a URL, or in a command line.
+//
+// The caller removes the file when git is done. If this fails part-way it
+// removes the file itself and returns no name, so nothing is left behind.
 func (e *Engine) createAskPassScript() (string, error) {
 
 	content := `#!/bin/sh
@@ -21,24 +37,50 @@ esac
 
 	file, err := os.CreateTemp(
 		e.paths.TempDir,
-		"gitback-askpass-*",
+		askPassPattern,
 	)
 	if err != nil {
 		return "", err
 	}
 
+	name := file.Name()
+
 	if _, err := file.WriteString(content); err != nil {
 		file.Close()
+		os.Remove(name)
 		return "", err
 	}
 
-	file.Close()
-
-	if err := os.Chmod(file.Name(), 0700); err != nil {
+	// Close can report a write that only failed now (a full disk), so its
+	// error counts.
+	if err := file.Close(); err != nil {
+		os.Remove(name)
 		return "", err
 	}
 
-	return file.Name(), nil
+	if err := chmodScript(name, 0700); err != nil {
+		os.Remove(name)
+		return "", err
+	}
+
+	return name, nil
+}
+
+// removeStaleAskPassScripts deletes helper scripts that earlier runs left
+// behind. A run removes its own scripts as it goes, so any that exist now
+// belong to a run that was killed: a second Ctrl+C, SIGKILL, a crash. The
+// run lock means no other GitBack run is using them. They hold no secret, so
+// this is tidiness, not security. Failures are ignored for the same reason.
+func (e *Engine) removeStaleAskPassScripts() {
+
+	stale, err := filepath.Glob(filepath.Join(e.paths.TempDir, askPassPattern))
+	if err != nil {
+		return
+	}
+
+	for _, name := range stale {
+		os.Remove(name)
+	}
 }
 
 // gitEnv builds the environment for a git subprocess that talks to GitHub:

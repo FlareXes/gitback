@@ -22,7 +22,8 @@ leave the details out of it.
 - It reaches `git` through `GIT_ASKPASS`, never in a URL or an argument, so
   it does not show up in the process list or in git's error output. A small
   helper script in the state directory reads it from the environment of the
-  `git` process.
+  `git` process. It is removed when git is done, and any left by a killed run
+  are removed at the next sync.
 - Typing the token at the prompt does not echo it.
 - Fine-grained, read-only tokens are recommended. GitBack never writes to
   GitHub.

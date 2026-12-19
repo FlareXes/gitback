@@ -168,3 +168,37 @@ func TestSync_aMissingGistInventoryFailsBeforeAnySyncing(t *testing.T) {
 		t.Errorf("%d repositories were synced before the problem was reported", calls)
 	}
 }
+
+// An inventory that lists a repo twice must still give it to one worker
+// once: two workers on one mirror directory would fight over its staging
+// directory.
+func TestSync_aRepoListedTwiceIsSyncedOnce(t *testing.T) {
+
+	var mu sync.Mutex
+	calls := map[string]int{}
+
+	e := poolEngine(t, 3, []string{fastRepo, slowRepo, fastRepo, fastRepo}, nil,
+		func(_ context.Context, repo domain.Repo) error {
+			mu.Lock()
+			defer mu.Unlock()
+			calls[repo.Key()]++
+			return nil
+		})
+	e.cfg.GitHub.BackupGists = false
+
+	if err := e.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(calls) != 2 || calls["owner/fast"] != 1 || calls["owner/slow"] != 1 {
+		t.Errorf("calls = %v, want owner/fast and owner/slow once each", calls)
+	}
+
+	state, err := store.LoadMirrors(e.paths.MirrorsStateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Repositories) != 2 {
+		t.Errorf("recorded %d repositories, want 2", len(state.Repositories))
+	}
+}

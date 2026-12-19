@@ -22,6 +22,10 @@ type HealthReport struct {
 
 	Warnings        []string `json:"warnings,omitempty"`
 	Recommendations []string `json:"recommendations,omitempty"`
+
+	// uninspected is set when a part of the backup could not be looked at
+	// (see couldNotInspect in health.go). Not part of the JSON: the warning says what.
+	uninspected bool
 }
 
 // KindHealth summarises the last sync of one kind of mirror (all repositories,

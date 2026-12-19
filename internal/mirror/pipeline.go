@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
@@ -209,4 +210,101 @@ func (e *Engine) dispatchJobs(ctx context.Context, repos []domain.Repo, jobs cha
 
 		jobs <- repo
 	}
+}
+
+// completeRecord turns what the worker pool reported into the record of the
+// whole inventory, which is what mirrors.json must hold.
+//
+// Two things go wrong when a run is interrupted, and both made the record
+// look healthier than the backup was:
+//
+//   - Repos the pool never reached have no outcome, so they dropped out of
+//     the file and nothing said they were not backed up. They are recorded
+//     here as cancelled.
+//   - "Interrupted" means "the mirror is not broken, the sync just did not
+//     finish", which is only true when there is a mirror. A repo that was
+//     cancelled before its first clone has nothing on disk, so it is
+//     recorded as failed: it is not backed up, and `health` and `snapshot`
+//     must not pass it as fine.
+//
+// A run that was not interrupted dispatched every repo, so it comes back
+// unchanged.
+func (e *Engine) completeRecord(repos []domain.Repo, repositories, gists []domain.Outcome) (recordedRepositories, recordedGists []domain.Outcome) {
+
+	seen := make(map[string]bool, len(repos))
+	for _, outcomes := range [][]domain.Outcome{repositories, gists} {
+		for _, o := range outcomes {
+			seen[o.Key] = true
+		}
+	}
+
+	byKey := make(map[string]domain.Repo, len(repos))
+
+	for _, repo := range repos {
+		byKey[repo.Key()] = repo
+
+		if seen[repo.Key()] {
+			continue
+		}
+
+		outcome := domain.Outcome{
+			Key:   repo.Key(),
+			Kind:  repo.Kind,
+			Cause: domain.CauseCancelled,
+			Error: "not started: the run was interrupted",
+		}
+
+		if repo.Kind == domain.KindGist {
+			gists = append(gists, outcome)
+		} else {
+			repositories = append(repositories, outcome)
+		}
+	}
+
+	return e.failUnmirrored(byKey, repositories), e.failUnmirrored(byKey, gists)
+}
+
+// failUnmirrored rewrites cancelled outcomes whose mirror is not on disk as
+// failures; see completeRecord.
+func (e *Engine) failUnmirrored(byKey map[string]domain.Repo, outcomes []domain.Outcome) []domain.Outcome {
+
+	for i, o := range outcomes {
+
+		if o.LastSuccess || o.Cause != domain.CauseCancelled {
+			continue
+		}
+
+		repo, ok := byKey[o.Key]
+		if !ok {
+			continue
+		}
+
+		// Only a mirror known to be missing counts as missing: a path that
+		// cannot be read says nothing either way.
+		if _, err := os.Stat(e.mirrorPath(repo)); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+
+		outcomes[i].Cause = ""
+		outcomes[i].Error = "no mirror yet: the run was interrupted before it was cloned; run `gitback sync` to finish it"
+	}
+
+	return outcomes
+}
+
+// lastCompletedSync is when the sync recorded in mirrors.json finished, or
+// the zero time when there is no record or it has no finish time.
+func (e *Engine) lastCompletedSync() time.Time {
+
+	state, err := store.LoadMirrors(e.paths.MirrorsStateFile)
+	if err != nil || state.SyncCompletedAt == "" {
+		return time.Time{}
+	}
+
+	at, err := time.Parse(time.RFC3339, state.SyncCompletedAt)
+	if err != nil {
+		return time.Time{}
+	}
+
+	return at
 }

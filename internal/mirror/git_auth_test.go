@@ -1,6 +1,7 @@
 package mirror
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -114,5 +115,93 @@ func TestClone_ignoresUserGitConfig(t *testing.T) {
 
 	if _, err := os.Stat(helperRan); err == nil {
 		t.Error("a credential helper from the user's git config ran")
+	}
+}
+
+// If the helper script cannot be made executable, the half-made file must
+// not stay in the temp directory.
+func TestCreateAskPassScript_failureLeavesNothingBehind(t *testing.T) {
+
+	old := chmodScript
+	chmodScript = func(string, os.FileMode) error { return os.ErrPermission }
+	t.Cleanup(func() { chmodScript = old })
+
+	e := newSyncEngine(t, "")
+
+	name, err := e.createAskPassScript()
+	if err == nil {
+		t.Fatalf("createAskPassScript() = %q, want an error", name)
+	}
+	if name != "" {
+		t.Errorf("returned the name %q of a script that is not usable", name)
+	}
+
+	left, _ := os.ReadDir(e.paths.TempDir)
+	if len(left) != 0 {
+		t.Errorf("%d file(s) left in the temp directory after a failure", len(left))
+	}
+}
+
+// The script answers git's two prompts, with the token taken from the
+// environment and not written into the file.
+func TestCreateAskPassScript_answersPromptsWithoutHoldingTheToken(t *testing.T) {
+
+	e := newSyncEngine(t, "")
+	e.token = "ghp_secret"
+
+	name, err := e.createAskPassScript()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(name)
+
+	body, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "ghp_secret") {
+		t.Error("the token is written into the script")
+	}
+
+	for prompt, want := range map[string]string{
+		"Username for 'https://github.com': ": "oauth2",
+		"Password for 'https://github.com': ": "ghp_secret",
+	} {
+		cmd := exec.Command(name, prompt)
+		cmd.Env = e.gitEnv(name)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("running the script for %q: %v", prompt, err)
+		}
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Errorf("answer to %q = %q, want %q", prompt, got, want)
+		}
+	}
+}
+
+// Scripts left by a killed run are removed when the next sync starts, and
+// nothing else in the directory is touched.
+func TestSync_removesAskPassScriptsLeftByAKilledRun(t *testing.T) {
+
+	fn := func(context.Context, domain.Repo) error { return nil }
+	e := poolEngine(t, 1, []string{fastRepo}, nil, fn)
+
+	stale := filepath.Join(e.paths.TempDir, "gitback-askpass-123456")
+	other := filepath.Join(e.paths.TempDir, "something-else")
+	for _, f := range []string{stale, other} {
+		if err := os.WriteFile(f, []byte("x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := e.Sync(t.Context()); err != nil {
+		t.Fatalf("Sync() = %v", err)
+	}
+
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("the stale script is still there (stat error: %v)", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("an unrelated file was removed: %v", err)
 	}
 }
