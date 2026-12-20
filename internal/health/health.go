@@ -16,20 +16,35 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// Generate builds the health report as of now.
+// Generate builds the health report as of the current time.
+//
+// It reads the mirror state file, the quarantine and mirror directories, the
+// snapshot directory and the disks, and changes none of them. It never fails
+// because one thing could not be read: that part is left empty and a warning
+// is added, so the caller always gets a report. The error return is for
+// failures that stop a report altogether, and nothing produces one today.
 func Generate(cfg *config.Config, paths store.Paths) (*HealthReport, error) {
 	return generate(cfg, paths, time.Now())
 }
 
 // generate is Generate with the clock passed in, so tests can say what time
 // it is instead of racing the real one.
+//
+// It runs in three passes, and the order matters:
+//  1. populate*: each gathers one section of facts from disk (and may add
+//     warnings for what it could not read).
+//  2. populateWarnings and populateRecommendations: turn the facts into
+//     text, and need all of them to be in place.
+//  3. updateStatus: reads the finished report and sets the overall status.
+//
+// Status starts at "healthy" so a report with nothing wrong needs no code.
 func generate(cfg *config.Config, paths store.Paths, now time.Time) (*HealthReport, error) {
 
 	report := &HealthReport{
 		GeneratedAt: domain.Wall(now),
 
-		// Optimistic default. updateStatus function downgrades this based on
-		// what the populate* functions below find.
+		// updateStatus sets the real value at the end; this is only the
+		// starting point.
 		Status: "healthy",
 
 		Retention: RetentionHealth{
@@ -38,10 +53,11 @@ func generate(cfg *config.Config, paths store.Paths, now time.Time) (*HealthRepo
 		},
 	}
 
-	// Each populate* function is independent and self-contained: it
-	// only ever appends to warnings/recommendations on failure, never
-	// returns an error. This keeps the report complete even when one
-	// section can't be gathered.
+	// The populate* functions do not depend on each other and none returns
+	// an error: on failure each adds a warning and leaves its section empty.
+	// That keeps the report complete when one section cannot be gathered.
+	// populateFreshness is last because it needs the sync time and the
+	// snapshot list the earlier ones read.
 	populateSyncStatus(cfg, paths, report)
 	populateQuarantine(cfg, report)
 	populateOrphans(cfg, paths, report)
@@ -57,15 +73,26 @@ func generate(cfg *config.Config, paths store.Paths, now time.Time) (*HealthRepo
 }
 
 // couldNotInspect records a warning for something health was unable to look
-// at. A part of the backup nobody could check is not a healthy one, so this
-// also keeps the status from being "healthy" (see updateStatus). Without
-// that, the exit status stayed 0 exactly when health was blind, which is when
-// a scheduler most needs to hear about it.
+// at, such as an unreadable directory. A part of the backup nobody could
+// check is not a healthy one, so it also marks the report as uninspected,
+// which keeps updateStatus from returning "healthy". That matters for the
+// exit status: a scheduler would otherwise get 0 exactly when health could
+// not see.
 func couldNotInspect(report *HealthReport, format string, args ...any) {
 	report.Warnings = append(report.Warnings, fmt.Sprintf(format, args...))
 	report.uninspected = true
 }
 
+// populateSyncStatus reads the mirror state file and fills in when the last
+// sync ran and how many repositories and gists are healthy, failed or
+// interrupted. Gists are counted only when gist backup is enabled in the
+// config, so a setup without gists shows no Gists section.
+//
+// There are two ways to end up with no counts, and they are told apart:
+// a missing file is the normal state before the first sync and only warns,
+// while a file that exists but cannot be read or parsed is reported as
+// could-not-inspect, since it points at corruption. A readable file that
+// lists no mirrors also warns, because nothing has been backed up.
 func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
 	data, err := store.LoadMirrors(paths.MirrorsStateFile)
@@ -105,9 +132,8 @@ func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthRep
 		}
 	}
 
-	// Gists are optional per config, so only count them if the user
-	// has gist backup enabled — otherwise report.Gists stays zeroed
-	// and the CLI renderer skips the section entirely.
+	// Counted only with gist backup on; with it off report.Gists stays
+	// zero and the CLI leaves the section out.
 	if cfg.GitHub.BackupGists {
 		for _, gist := range data.Gists {
 			report.Gists.Total++
@@ -122,9 +148,8 @@ func populateSyncStatus(cfg *config.Config, paths store.Paths, report *HealthRep
 		}
 	}
 
-	// A state file that records no mirrors is not a healthy backup, it is
-	// a backup that has not happened. Without this, zero failures out of
-	// zero mirrors reads as "healthy".
+	// A state file that records no mirrors is a backup that has not happened,
+	// not a healthy one, even though it has zero failures.
 	if hasNoMirrors(report) {
 		report.Warnings = append(report.Warnings, "mirror state records no mirrors: nothing has been backed up")
 		report.Recommendations = append(report.Recommendations, syncFirstAdvice)
@@ -141,10 +166,12 @@ func hasNoMirrors(report *HealthReport) bool {
 	return report.Repositories.Total+report.Gists.Total == 0
 }
 
-// populateQuarantine counts mirrors that remain quarantined after
-// automatic recovery attempts. Counting is delegated to the mirror
-// package, which owns the quarantine paths (including the timestamp
-// suffix on repeated quarantines), so the two can't disagree.
+// populateQuarantine counts the mirrors still in quarantine, which are the
+// ones automatic recovery did not fix. The mirror package does the counting
+// because it owns the quarantine layout (including the suffix added when the
+// same mirror is quarantined more than once), so the two cannot disagree.
+// If repositories or gists cannot be read, the other kind is still counted and
+// a could-not-inspect warning is added.
 func populateQuarantine(cfg *config.Config, report *HealthReport) {
 
 	repositories, gists, err := mirror.CountQuarantined(cfg)
@@ -156,9 +183,12 @@ func populateQuarantine(cfg *config.Config, report *HealthReport) {
 	report.Quarantine.Gists = gists
 }
 
-// populateOrphans records mirrors that exist on disk but are no longer
-// in the inventory. A failure to check is surfaced as a warning
-// without hiding whatever was found.
+// populateOrphans records mirrors that exist on disk but are no longer in
+// the inventory, as found by mirror.FindOrphans, split into live mirrors
+// (intact, just not updated any more) and quarantined ones (corrupt, and
+// with no upstream left to recover from). An orphan is not a fault, so it
+// adds no warning of its own and never changes the status; only a failure to
+// do the check does, and what was found is still kept.
 func populateOrphans(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
 	orphans, err := mirror.FindOrphans(cfg, paths)
@@ -176,15 +206,19 @@ func populateOrphans(cfg *config.Config, paths store.Paths, report *HealthReport
 	}
 }
 
-// populateSnapshots scans the snapshot output directory and records the
-// count, total size, and most recent snapshot by filename (snapshot
-// filenames are expected to sort lexicographically by creation time).
+// populateSnapshots scans the snapshot directory and records how many
+// snapshot archives there are, their total size, the newest one, and the
+// newest complete one.
+//
+// Only *.tar.zst files count, so other files a person keeps in that
+// directory are ignored; checksum files, for one, are not snapshots. The
+// newest is found by sorting the names, which works because a snapshot's name
+// starts with its UTC time stamp. A missing or unreadable directory is a
+// could-not-inspect warning, not an error.
 func populateSnapshots(cfg *config.Config, report *HealthReport) {
 
 	entries, err := os.ReadDir(cfg.Snapshot.OutputDirectory)
 	if err != nil {
-		// Directory missing/unreadable is surfaced as a warning, not
-		// a fatal error — the rest of the report is still useful.
 		couldNotInspect(report, "could not read snapshot directory: %v", err)
 		return
 	}
@@ -199,16 +233,16 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 
 		name := entry.Name()
 
-		// Only count GitBack's own snapshot archives; ignore any
-		// other files a user might have placed in this directory.
+		// Skips the .sha256 files and anything else in the directory.
 		if !strings.HasSuffix(name, ".tar.zst") {
 			continue
 		}
 
 		info, err := entry.Info()
 		if err != nil {
-			// Skip entries we can't stat (e.g. removed mid-scan)
-			// rather than failing the whole scan over one file.
+			// The file may have been deleted since ReadDir listed it, for
+			// example by retention pruning. One missing file does not
+			// spoil the count.
 			continue
 		}
 
@@ -217,7 +251,8 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 		snapshots = append(snapshots, name)
 
 		// "<stamp>.partial.tar.zst" is a snapshot made while some mirrors
-		// were failing. It is kept, but it never makes the backup current.
+		// were failing. It is counted, but it never makes the backup current,
+		// so it stays out of completeSnapshots.
 		if !strings.HasSuffix(name, ".partial.tar.zst") {
 			completeSnapshots = append(completeSnapshots, name)
 		}
@@ -229,8 +264,8 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 
 	report.Snapshots.Size = totalSize
 
-	// Snapshot filenames are timestamp-prefixed, so a lexicographic
-	// sort is equivalent to a chronological sort.
+	// A name starts with its fixed-width UTC stamp, so sorting the names
+	// sorts them by time.
 	sort.Strings(snapshots)
 	report.Snapshots.Latest = snapshots[len(snapshots)-1]
 
@@ -240,16 +275,18 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 	}
 }
 
-// populateFreshness notices a backup that has stopped happening. Every
-// other check looks at what the last run did; none of them can see that a
-// scheduler stopped calling gitback weeks ago, because nothing runs and so
-// nothing fails. Comparing the last sync and the newest complete snapshot
-// with the clock is the only way to see it.
+// populateFreshness notices a backup that has stopped happening. Every other
+// check looks at what the last run did, and none of them can see a scheduler
+// that stopped calling gitback, because then nothing runs and nothing fails.
+// Comparing the last sync and the newest complete snapshot with the clock is
+// the only way to see that.
 //
-// The ages go into the report whatever the limits are, so a person can see
-// them even with a check turned off. health.max_sync_age_hours and
-// health.max_snapshot_age_hours are separate because the two often run on
-// different schedules; 0 turns a check off.
+// It works in two steps: populateAges records the ages, then the two check
+// functions compare each with its limit and add a warning and a
+// recommendation when it is over. The ages are recorded whatever the limits
+// are, so a person can read them even with a check turned off.
+// health.max_sync_age_hours and health.max_snapshot_age_hours are separate
+// because the two often run on different schedules; 0 turns a check off.
 func populateFreshness(cfg *config.Config, report *HealthReport, now time.Time) {
 	populateAges(report, now)
 	checkSyncFreshness(cfg, report)
@@ -281,11 +318,23 @@ func populateAges(report *HealthReport, now time.Time) {
 	}
 }
 
+// ageSeconds returns d as whole seconds, as a pointer because nil means
+// "age unknown" in the report. A negative d, a recorded time in the future,
+// is returned as it is; the readers treat it as zero.
 func ageSeconds(d time.Duration) *int64 {
 	seconds := int64(d / time.Second)
 	return &seconds
 }
 
+// checkSyncFreshness compares the age of the last sync with
+// health.max_sync_age_hours. Over the limit, it marks the sync stale and adds
+// a warning and a recommendation that points at the scheduler as well as at
+// running sync by hand. It records the limit in the report even when
+// nothing is stale, so the renderer can show it.
+//
+// It returns without a verdict in two cases: the check is off (limit 0), or
+// no time is recorded, which the "no mirrors" warning already covers. A
+// recorded time that cannot be parsed is a could-not-inspect warning.
 func checkSyncFreshness(cfg *config.Config, report *HealthReport) {
 
 	if cfg.Health.MaxSyncAgeHours <= 0 {
@@ -321,6 +370,14 @@ func checkSyncFreshness(cfg *config.Config, report *HealthReport) {
 	}
 }
 
+// checkSnapshotFreshness does for the newest complete snapshot what
+// checkSyncFreshness does for the sync, with these differences:
+//   - no snapshots at all is left alone, since the "consider creating a
+//     snapshot" recommendation covers it.
+//   - snapshots that are all partial are stale outright, because none of them
+//     can restore everything.
+//   - a complete snapshot whose name has no readable stamp gets no verdict,
+//     as there is no time to compare.
 func checkSnapshotFreshness(cfg *config.Config, report *HealthReport) {
 
 	if cfg.Health.MaxSnapshotAgeHours <= 0 {
@@ -364,8 +421,9 @@ func checkSnapshotFreshness(cfg *config.Config, report *HealthReport) {
 	}
 }
 
-// formatAge writes a duration the way a person would say it: hours up to
-// two days, whole days after that.
+// formatAge writes a duration for a warning: "30h" up to two days, then whole
+// days ("5 days"). It is used for both the age and the limit in a warning, so
+// the two are always in the same unit.
 func formatAge(d time.Duration) string {
 
 	hours := int(d.Hours())
@@ -377,33 +435,30 @@ func formatAge(d time.Duration) string {
 	return fmt.Sprintf("%d days", hours/24)
 }
 
-// populateDisk reports free/total space for every distinct filesystem
-// backing the mirror root and (if set) the snapshot output directory.
-// Paths sharing a device are only reported once, since they share the
-// same free-space figure.
+// populateDisk records the free and total space of the filesystems that hold
+// the mirror root and the snapshot directory. When both are on one
+// filesystem it is listed once, because they share the same free space and
+// two rows would suggest two budgets. A path that cannot be measured is a
+// could-not-inspect warning and the other path is still reported.
 func populateDisk(cfg *config.Config, report *HealthReport) {
 
-	// More locations can be added here in the future without changing
-	// the rest of the implementation.
 	volumes := []string{
 		cfg.Storage.MirrorRoot,
 	}
 
-	// Snapshots are optional.
+	// An empty snapshot directory is skipped, not measured.
 	if cfg.Snapshot.OutputDirectory != "" {
 		volumes = append(volumes, cfg.Snapshot.OutputDirectory)
 	}
 
-	// Multiple configured paths may live on the same filesystem.
-	// Track device IDs so we only report each filesystem once.
+	// Remembers the filesystems already listed (see DiskHealth.Device).
 	seen := make(map[uint64]struct{})
 
 	for _, path := range volumes {
 
 		disk, err := diskUsage(path)
 		if err != nil {
-			// A single unreadable path shouldn't prevent reporting
-			// disk usage for the others.
+			// The other path may still be measurable.
 			couldNotInspect(report, "could not read disk usage for %s: %v", path, err)
 			continue
 		}
@@ -418,9 +473,13 @@ func populateDisk(cfg *config.Config, report *HealthReport) {
 	}
 }
 
-// populateWarnings appends human-readable warnings derived from counts
-// already gathered by the populate* functions above. This is where
-// thresholds (disk space) are evaluated against config.
+// populateWarnings turns the counts the populate* functions gathered into
+// warnings: failed mirrors, quarantined mirrors, and disks under
+// health.minimum_free_disk_percent. The last of those also sets Low on the
+// disk. It does not cover staleness or things that could not be inspected,
+// because the functions that found those already wrote their warnings. These
+// three are written here because they are judged against the config after
+// all the facts are in.
 func populateWarnings(cfg *config.Config, report *HealthReport) {
 
 	// Failed mirrors (repositories + gists)
@@ -464,10 +523,13 @@ func populateWarnings(cfg *config.Config, report *HealthReport) {
 	}
 }
 
-// populateRecommendations appends actionable next steps corresponding to
-// the warnings above. Kept as a separate pass (rather than merged into
-// populateWarnings) so warnings stay purely descriptive and
-// recommendations stay purely prescriptive.
+// populateRecommendations adds a next step for each problem the facts show:
+// failed, interrupted and quarantined mirrors, orphans, low disks, no
+// snapshots, and gist mirrors left behind with gist backup off. Each names
+// the command to run or the path to inspect, and the wording follows the
+// count ("it" or "them"). It is a separate pass from populateWarnings so
+// warnings describe and recommendations prescribe, and so a fact can have
+// advice without a warning (orphans and leftover gists change no status).
 func populateRecommendations(cfg *config.Config, paths store.Paths, report *HealthReport) {
 
 	// Failed mirrors
@@ -552,8 +614,8 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 		}
 	}
 
-	// A snapshot of nothing is not worth recommending: the advice about
-	// getting a first sync done already covers it.
+	// With nothing synced there is nothing to snapshot, and the advice to
+	// run the first sync already covers it.
 	if report.Snapshots.Count == 0 && !hasNoMirrors(report) {
 		report.Recommendations = append(
 			report.Recommendations,
@@ -561,7 +623,9 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 		)
 	}
 
-	// Dangling gist mirrors
+	// Gist mirrors left on disk after gist backup was turned off. Sync no
+	// longer touches them, so the advice says that and leaves the removal to
+	// the person. A failure to count is ignored: this is only advice.
 	if !cfg.GitHub.BackupGists {
 		if count, err := mirror.CountLiveGistMirrors(cfg); err == nil && count > 0 {
 			report.Recommendations = append(
@@ -578,10 +642,16 @@ func populateRecommendations(cfg *config.Config, paths store.Paths, report *Heal
 	}
 }
 
-// updateStatus derives the overall report.Status from everything gathered
-// above. Severity only ever escalates (healthy -> warning -> critical) —
-// disk space below threshold is treated as the most severe condition
-// since it risks future sync/snapshot failures, not just past ones.
+// updateStatus sets report.Status from the finished report. It is the single
+// place where facts become a verdict:
+//   - warning: nothing recorded, a stale sync or snapshot, anything that
+//     could not be inspected, any failed mirror, or anything in quarantine.
+//   - critical: any disk under health.minimum_free_disk_percent.
+//   - healthy: none of the above.
+//
+// Disk space is the most severe because it threatens the next sync and
+// snapshot instead of describing a past one. Interrupted mirrors, orphans
+// and the retention setting do not change the status.
 func updateStatus(cfg *config.Config, report *HealthReport) {
 
 	report.Status = "healthy"
@@ -606,9 +676,12 @@ func updateStatus(cfg *config.Config, report *HealthReport) {
 	}
 }
 
-// diskUsage reports free/total space for the filesystem backing path,
-// using statfs directly rather than a third-party dependency since only
-// Linux is supported for now.
+// diskUsage measures the filesystem that holds path with statfs and returns
+// its free and total bytes, the free percentage (rounded down), and an ID for
+// the filesystem. It calls statfs directly, which ties this package to Linux;
+// doctor and the rest of GitBack are Linux-only for now as well. A filesystem
+// that reports zero capacity is an error, since a percentage of nothing would
+// divide by zero.
 func diskUsage(path string) (*DiskHealth, error) {
 
 	path = filepath.Clean(path)
@@ -635,8 +708,8 @@ func diskUsage(path string) (*DiskHealth, error) {
 		Free:        free,
 		Total:       total,
 		FreePercent: uint8((free * 100) / total),
-		// Fsid identifies the filesystem itself, used by populateDisk
-		// to de-duplicate paths that share a device.
+		// The first word of the filesystem ID. Two paths on the same
+		// filesystem share it, which is all populateDisk needs.
 		Device: uint64(stat.Fsid.X__val[0]),
 	}, nil
 }
