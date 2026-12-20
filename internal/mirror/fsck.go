@@ -11,22 +11,23 @@ import (
 	"github.com/flarexes/gitback/internal/logging"
 )
 
-// ErrMirrorCorrupt means git fsck ran, looked at the mirror and found it
-// damaged. Only this error makes GitBack quarantine a mirror.
+// ErrMirrorCorrupt means git fsck ran, examined the mirror and found it
+// damaged. It is the only verdict that makes GitBack quarantine a mirror.
 var ErrMirrorCorrupt = errors.New("mirror is corrupt")
 
 // ErrMirrorUnverifiable means fsck could not give a verdict: git is missing,
 // the process was killed, or the environment refused (ownership, permissions,
-// memory). That says nothing about the mirror, so the mirror is left alone
-// and the sync is reported as failed.
+// memory). That says nothing about the mirror, so it is left alone and the
+// sync is reported as failed.
 //
-// Quarantining on this error would move a healthy mirror aside and replace it
-// with a fresh clone, over a problem that has nothing to do with the mirror.
+// The two errors are kept apart because quarantining on this one would
+// replace a healthy mirror with a fresh clone over a problem that has
+// nothing to do with it.
 var ErrMirrorUnverifiable = errors.New("mirror could not be verified")
 
 // environmentMarkers are phrases git prints when it fails because of the
-// machine it runs on rather than the repository it was asked to check.
-// Matched case-insensitively against fsck's output.
+// machine it runs on, not the repository it was checking. They are matched
+// case-insensitively against fsck's output.
 var environmentMarkers = []string{
 	"dubious ownership",
 	"permission denied",
@@ -41,16 +42,16 @@ var environmentMarkers = []string{
 // running the command returned and output is everything it printed. The
 // result wraps either ErrMirrorCorrupt or ErrMirrorUnverifiable.
 //
-// The rule: fsck is only evidence of corruption when it ran, exited normally
-// with a failure status, and did not blame its environment. Anything else
-// (could not start, killed by a signal, an environment message) is
-// unverifiable. It is a pure function so each case can be tested.
+// fsck is only evidence of corruption when it ran, exited with a failure
+// status of its own, and did not blame its environment. Anything else (could
+// not start, killed by a signal, an environment message) is unverifiable.
+// It is a pure function so each case can be tested.
 func classifyFsckFailure(err error, output string) error {
 
 	detail := strings.TrimSpace(output)
 	if detail == "" {
-		// fsck can exit non-zero with no output at all; fall back to the
-		// exit error itself.
+		// An empty message would make a useless error, so fall back to the
+		// error from running the command.
 		detail = err.Error()
 	}
 
@@ -60,8 +61,9 @@ func classifyFsckFailure(err error, output string) error {
 		return fmt.Errorf("%w: %s", ErrMirrorUnverifiable, detail)
 	}
 
+	// Go reports -1 when the process was ended by a signal.
 	if exitErr.ExitCode() < 0 {
-		// Killed by a signal, typically the out-of-memory killer.
+		// Typically the kernel's out-of-memory killer.
 		return fmt.Errorf("%w: git fsck was killed (%v)", ErrMirrorUnverifiable, err)
 	}
 
@@ -75,6 +77,10 @@ func classifyFsckFailure(err error, output string) error {
 	return fmt.Errorf("%w: %s", ErrMirrorCorrupt, detail)
 }
 
+// fsckMirror runs `git fsck` on repo's mirror. It returns nil if the mirror
+// is intact, an error wrapping ErrMirrorCorrupt or ErrMirrorUnverifiable
+// otherwise, and the cancellation error if the run was interrupted. The
+// result is also recorded in the fsck ledger.
 func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 
 	target := e.mirrorPath(repo)
@@ -84,6 +90,8 @@ func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 	ctx, cancel := e.withGitTimeout(ctx)
 	defer cancel()
 
+	// --no-dangling: unreachable objects are normal in a mirror and are
+	// not corruption, so they are not reported.
 	fsck := exec.CommandContext(
 		ctx,
 		"git",
@@ -95,10 +103,9 @@ func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 	output, err := fsck.CombinedOutput()
 	if err != nil {
 
-		// A canceled context kills fsck mid-check, which looks identical
-		// to real corruption (non-zero exit). Without this check, an
-		// interrupted but perfectly healthy mirror would be quarantined
-		// for no reason.
+		// Cancelling kills fsck mid-check, and a killed fsck looks like a
+		// failed one. Without this test a healthy mirror interrupted by
+		// Ctrl+C would be quarantined.
 		if domain.IsCancelled(err) {
 			e.logger.Emit(
 				logging.Events.Mirror.FsckInterrupted,
@@ -111,7 +118,8 @@ func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 
 		verdict := classifyFsckFailure(err, string(output))
 
-		// No verdict of "good", so the old one no longer stands.
+		// Any failure, even an unverifiable one, withdraws the earlier
+		// "passed" record.
 		e.fsck.forget(repo.Key())
 
 		if errors.Is(verdict, ErrMirrorUnverifiable) {

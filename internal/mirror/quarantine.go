@@ -12,19 +12,18 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// quarantineMirror moves a corrupt mirror out of the active mirror tree while
-// preserving its relative directory structure. The quarantined mirror is kept
-// until a verified replacement has been created.
+// quarantineMirror moves a corrupt mirror out of the live tree into the
+// quarantine tree and returns its new path. It is a rename, so it is
+// instant and keeps all the data. The copy stays until a verified
+// replacement exists (see recoverCorruptMirror).
 func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
 	target := e.mirrorPath(repo)
 	e.logger.Emit(logging.Events.Mirror.QuarantineStarted, logging.WithRepo(repo))
 
-	// The quarantine tree mirrors the live tree, so the same RelPath
-	// that locates the live mirror locates its quarantined copy.
+	// The quarantine tree has the same shape as the live tree.
 	quarantinePath := e.cfg.Mirrors().Quarantined(repo)
 
-	// Create quarantine directory structure for appropriate resource.
 	if _, err := store.CreateDirectory(
 		filepath.Dir(quarantinePath),
 	); err != nil {
@@ -35,8 +34,8 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 		)
 	}
 
-	// If a previous quarantined mirror already exists, preserve it by adding
-	// a timestamp to the new quarantine path.
+	// An earlier quarantined copy of this mirror is still unresolved, so do
+	// not overwrite it: the new one gets a timestamp suffix.
 	if _, err := os.Stat(quarantinePath); err == nil {
 
 		quarantinePath += "." + domain.FileStamp(e.now())
@@ -66,13 +65,12 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
 // cleanupQuarantine removes every quarantined copy of repo's mirror: the
 // plain "name.git" and any "name.git.<timestamp>" copies left by repeated
-// quarantines.
+// quarantines. Errors are collected so one stuck copy does not stop the rest.
 func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 
 	quarantined := e.cfg.Mirrors().Quarantined(repo)
 
-	// All copies of one mirror sit side by side in the same directory,
-	// so a single directory listing finds every one of them.
+	// All copies of one mirror sit side by side, so one listing finds them.
 	dir := filepath.Dir(quarantined)
 	base := filepath.Base(quarantined)
 
@@ -92,9 +90,9 @@ func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 
 	for _, entry := range entries {
 
-		// canonicalMirrorName strips the timestamp suffix, so this
-		// matches "x.git" and "x.git.<timestamp>" but not a sibling like
-		// "x.git.bak" or a different mirror.
+		// canonicalMirrorName strips a timestamp suffix, so this matches
+		// "x.git" and "x.git.<timestamp>" but not "x.git.bak" or another
+		// mirror. Only GitBack's own copies are deleted.
 		if !entry.IsDir() || canonicalMirrorName(entry.Name()) != base {
 			continue
 		}
@@ -118,16 +116,14 @@ func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 	return errors.Join(errs...)
 }
 
-// CountQuarantined reports how many distinct mirrors currently have a
-// quarantined copy, split into repositories and gists.
+// CountQuarantined reports how many distinct mirrors have a quarantined
+// copy, split into repositories and gists. A mirror quarantined more than
+// once leaves several entries on disk but counts once. It lives here, next
+// to the code that chooses quarantine paths, so the count cannot drift from
+// what quarantineMirror produces.
 //
-// Distinct matters: a mirror quarantined more than once leaves several
-// entries on disk, but it is one mirror needing attention. Counting
-// lives here, next to the code that decides the quarantine paths, so
-// the count can't drift from what quarantineMirror actually produces.
-//
-// If one category can't be read, the other is still counted and the
-// error is returned alongside the partial result.
+// If one kind cannot be read, the other is still counted and the error is
+// returned with the partial result.
 func CountQuarantined(cfg *config.Config) (repositories int, gists int, err error) {
 
 	root := cfg.Mirrors().QuarantineDir()

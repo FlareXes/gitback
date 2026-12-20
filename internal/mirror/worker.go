@@ -14,13 +14,9 @@ type SyncFunc func(
 	domain.Repo,
 ) error
 
-// buildOutcome builds the domain.Outcome outcome for one sync attempt,
-// given its name and whatever error (if any) syncFn returned.
-//
-// Extracted as its own pure function specifically so this
-// classification logic — success vs. genuine failure vs. cancelled —
-// can be tested directly, with no channels, no WaitGroup, no
-// goroutines at all.
+// buildOutcome turns the result of one sync attempt into a domain.Outcome,
+// classifying a failure as disk-full, cancelled or another cause. It is a
+// pure function so the classification can be tested without goroutines.
 func buildOutcome(key string, err error) domain.Outcome {
 
 	if err == nil {
@@ -30,11 +26,11 @@ func buildOutcome(key string, err error) domain.Outcome {
 		}
 	}
 
-	// Classified from the specific error returned, not ctx.Err() at some
-	// later point — see mirror.go's isCancelled doc comment. A genuine
-	// failure on one repo must never be misclassified just because
-	// another repo's cancellation flipped the shared context at the same
-	// moment. Disk-full is checked first: it is a real failure.
+	// The class comes from this attempt's own error, not from ctx.Err().
+	// The shared context may be cancelled by another worker at any moment,
+	// and a repo that failed for its own reasons must not be relabelled as
+	// interrupted because of it. Disk-full is tested first because it also
+	// cancels the context, yet is a real failure.
 	cause := domain.Cause("")
 	switch {
 	case store.IsDiskFull(err):
@@ -54,6 +50,8 @@ func buildOutcome(key string, err error) domain.Outcome {
 	}
 }
 
+// worker syncs repositories from jobs until the channel is closed, sending one
+// outcome per repository on results.
 func (e *Engine) worker(
 	ctx context.Context,
 	syncFn SyncFunc,
@@ -68,7 +66,8 @@ func (e *Engine) worker(
 
 		err := syncFn(ctx, repo)
 
-		// First disk-full wins; later calls are no-ops.
+		// Stops the whole run. Every worker may reach this, but only the
+		// first abort sets the cause; the rest are no-ops.
 		if store.IsDiskFull(err) && e.abort != nil {
 			e.abort(err)
 		}
@@ -80,6 +79,8 @@ func (e *Engine) worker(
 	}
 }
 
+// startWorkers starts the configured number of workers on the same job and
+// result channels. The caller waits on wg and closes results afterwards.
 func (e *Engine) startWorkers(
 	ctx context.Context,
 	syncFn SyncFunc,

@@ -14,18 +14,13 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// syncAll mirrors every repo in jobs with one pool of workers and returns
-// the outcomes sorted into repositories and gists.
+// syncAll mirrors every repo in repos with one pool of workers and returns
+// the outcomes, split into repositories and gists.
 //
-// There is one pool for both kinds, and jobs are queued repositories first,
-// then gists. With a pool per kind, the gists could not start until the
-// slowest repository finished, so with 3 workers one huge clone left 2
-// idle for as long as it ran. Sharing the pool lets those workers move on
-// to the gists. Repositories still go first because they are what matters
+// Repositories and gists share one pool, queued repositories first. Separate
+// pools would leave workers idle: the gist pool could not start until the
+// slowest repository finished. Repositories go first because they matter
 // most if the run is interrupted.
-//
-// Which jobs there are is decided before this runs (loadJobs), so the pool
-// has nothing left to fail on except the syncing itself.
 func (e *Engine) syncAll(ctx context.Context, repos []domain.Repo) (repositories, gists []domain.Outcome) {
 
 	jobs := make(chan domain.Repo)
@@ -33,6 +28,7 @@ func (e *Engine) syncAll(ctx context.Context, repos []domain.Repo) (repositories
 
 	var wg sync.WaitGroup
 
+	// Tests that build an Engine by hand leave syncRepo unset.
 	syncRepo := e.syncRepo
 	if syncRepo == nil {
 		syncRepo = e.syncMirror
@@ -46,11 +42,14 @@ func (e *Engine) syncAll(ctx context.Context, repos []domain.Repo) (repositories
 		&wg,
 	)
 
+	// The producer closes jobs when it is done, which ends the workers.
 	go func() {
 		defer close(jobs)
 		e.dispatchJobs(ctx, repos, jobs)
 	}()
 
+	// results closes only after every worker has finished, which ends the
+	// loop below.
 	go func() {
 		wg.Wait()
 		close(results)
@@ -74,9 +73,9 @@ func (e *Engine) syncAll(ctx context.Context, repos []domain.Repo) (repositories
 }
 
 // loadJobs reads the inventory of each kind in use and returns the repos to
-// sync, repositories first. Both inventories are read before any syncing
-// starts, so a missing or unreadable one fails the run at once, instead of
-// after an hour of repositories whose results would then be thrown away.
+// sync, repositories first. Both are read before any syncing starts, so a
+// missing or unreadable one fails the run at once instead of after an hour
+// of repositories.
 func (e *Engine) loadJobs() ([]domain.Repo, error) {
 
 	repos, err := e.loadInventory(domain.KindRepository)
@@ -105,12 +104,12 @@ func kindNoun(kind domain.Kind) string {
 	return "Repository"
 }
 
-// reportOutcome tells the person how one mirror ended: the running count for
-// everything, and a line of its own for a failure. Successes were reported by
-// the worker that knows what it did (cloned, updated, unchanged).
+// reportOutcome updates the running count, and prints a line for a failure.
+// Successes are reported by the code that knows what happened (cloned,
+// updated, unchanged).
 //
-// A mirror that was only interrupted gets no line: after Ctrl+C there can be
-// dozens, and the run's closing line already says it was interrupted.
+// An interrupted mirror gets no line: after Ctrl+C there can be dozens, and
+// the closing line already says the run was interrupted.
 func (e *Engine) reportOutcome(outcome domain.Outcome, done, total int) {
 
 	e.progress.Emit(domain.Event{
@@ -139,14 +138,15 @@ var ErrNoInventory = errors.New("inventory not found")
 
 // loadInventory reads the inventory of one kind.
 //
-// Discovery always writes the inventory file, even for an account with no
-// repositories, so a missing file always means `gitback discover` has not
-// run. That is an error, not an empty backup: if it were treated as "zero
-// repos, success", sync would exit 0, overwrite mirrors.json with nothing,
-// and the run would look healthy while backing up nothing. Returning the
-// error also stops Sync before it saves state, so the record of the last
-// real sync survives. An inventory that exists but lists no repos is a
-// different case: it is a legitimate result of discovery and only warns.
+// A missing file is an error. Discovery writes the file even for an account
+// with no repositories, so a missing one means discovery has not run.
+// Treating that as "zero repos, success" would make sync exit 0 and replace
+// mirrors.json with an empty record, a run that looks healthy and backs up
+// nothing. Failing here also stops Sync before it saves state, so the record
+// of the last real sync survives.
+//
+// A file that exists but lists nothing is a valid result of discovery, and
+// only warns.
 func (e *Engine) loadInventory(kind domain.Kind) ([]domain.Repo, error) {
 
 	inventoryFile := e.paths.Inventory(kind)
@@ -169,9 +169,8 @@ func (e *Engine) loadInventory(kind domain.Kind) ([]domain.Repo, error) {
 			)
 		}
 
-		// If there's a different error reading the inventory, log it and return
-		// Such as: permission denied, file corrupted, a line that is not a
-		// valid clone URL.
+		// Any other failure: permission denied, or a line that is not a valid
+		// clone URL.
 		e.logger.Emit(
 			logging.Events.Inventory.ReadFailed,
 			logging.WithError(err),
@@ -200,10 +199,9 @@ func (e *Engine) dispatchJobs(ctx context.Context, repos []domain.Repo, jobs cha
 
 	for _, repo := range repos {
 
-		// Stop feeding new jobs once cancellation is requested (Ctrl+C or
-		// a disk-full abort) — else every remaining repo gets dispatched
-		// and fails near-instantly, flooding stdout and the log instead of
-		// stopping promptly.
+		// After cancellation (Ctrl+C or a disk-full abort), stop queueing.
+		// Otherwise every remaining repo would be handed out and fail at
+		// once, flooding the output and the log.
 		if ctx.Err() != nil {
 			break
 		}
@@ -212,25 +210,22 @@ func (e *Engine) dispatchJobs(ctx context.Context, repos []domain.Repo, jobs cha
 	}
 }
 
-// completeRecord turns what the worker pool reported into the record of the
-// whole inventory, which is what mirrors.json must hold.
+// completeRecord turns the pool's outcomes into the record of the whole
+// inventory, which is what mirrors.json must hold. After an interruption the
+// outcomes alone would make the backup look healthier than it is:
 //
-// Two things go wrong when a run is interrupted, and both made the record
-// look healthier than the backup was:
+//   - A repo the pool never reached has no outcome. It is added here as
+//     cancelled, so the file does not silently omit it.
+//   - "Interrupted" means the mirror is intact and the sync just did not
+//     finish. That is false for a repo with no mirror on disk yet, so
+//     failUnmirrored turns it into a failure, which `health` and `snapshot`
+//     do not accept as fine.
 //
-//   - Repos the pool never reached have no outcome, so they dropped out of
-//     the file and nothing said they were not backed up. They are recorded
-//     here as cancelled.
-//   - "Interrupted" means "the mirror is not broken, the sync just did not
-//     finish", which is only true when there is a mirror. A repo that was
-//     cancelled before its first clone has nothing on disk, so it is
-//     recorded as failed: it is not backed up, and `health` and `snapshot`
-//     must not pass it as fine.
-//
-// A run that was not interrupted dispatched every repo, so it comes back
-// unchanged.
+// A run that was not interrupted has an outcome for every repo and comes
+// back unchanged.
 func (e *Engine) completeRecord(repos []domain.Repo, repositories, gists []domain.Outcome) (recordedRepositories, recordedGists []domain.Outcome) {
 
+	// Keys that already have an outcome.
 	seen := make(map[string]bool, len(repos))
 	for _, outcomes := range [][]domain.Outcome{repositories, gists} {
 		for _, o := range outcomes {
@@ -265,7 +260,7 @@ func (e *Engine) completeRecord(repos []domain.Repo, repositories, gists []domai
 }
 
 // failUnmirrored rewrites cancelled outcomes whose mirror is not on disk as
-// failures; see completeRecord.
+// failures (see completeRecord). It changes outcomes in place.
 func (e *Engine) failUnmirrored(byKey map[string]domain.Repo, outcomes []domain.Outcome) []domain.Outcome {
 
 	for i, o := range outcomes {
@@ -279,12 +274,15 @@ func (e *Engine) failUnmirrored(byKey map[string]domain.Repo, outcomes []domain.
 			continue
 		}
 
-		// Only a mirror known to be missing counts as missing: a path that
-		// cannot be read says nothing either way.
+		// Only a path known not to exist counts as missing. A path that
+		// cannot be read (permissions, say) says nothing, so it keeps the
+		// cancelled status.
 		if _, err := os.Stat(e.mirrorPath(repo)); !errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 
+		// Cause is cleared: an empty cause with an error means failed, not
+		// cancelled.
 		outcomes[i].Cause = ""
 		outcomes[i].Error = "no mirror yet: the run was interrupted before it was cloned; run `gitback sync` to finish it"
 	}

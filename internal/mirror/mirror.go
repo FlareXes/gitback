@@ -29,10 +29,9 @@ func (e *Engine) mirrorPath(repo domain.Repo) string {
 	return e.cfg.Mirrors().Live(repo)
 }
 
-// cloneMirror clones repo into its mirror path.
-//
-// The clone is written to a staging path (the mirror path + ".tmp") and only
-// renamed into place once it completes successfully.
+// cloneMirror makes a new mirror of repo. The clone goes to a staging path
+// (the mirror path + ".tmp") and is renamed into place only when git
+// succeeds, so a half-finished clone can never be mistaken for a mirror.
 func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 
 	start := time.Now()
@@ -45,6 +44,8 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 		return fmt.Errorf("create askpass script in %s: %w", e.paths.TempDir, err)
 	}
 
+	// The script only reads the token from the environment, but it is
+	// removed as soon as git is done with it.
 	defer os.Remove(askPass)
 
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
@@ -58,8 +59,8 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 
 	staging := target + ".tmp"
 
-	// Remove any stale staging directory (.tmp) left by a previous interrupted
-	// clone attempt at this same path.
+	// git clone refuses a non-empty destination, so clear what an earlier
+	// interrupted attempt left here.
 	if err := os.RemoveAll(staging); err != nil {
 		return fmt.Errorf("remove stale staging directory %s: %w", staging, err)
 	}
@@ -74,11 +75,9 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 
 	if err != nil {
 
-		// Whatever partial state the clone left in staging is not
-		// useful — a git clone that failed partway through cannot be
-		// resumed by retrying against the same directory. Clean it up
-		// so the next attempt starts from nothing rather than
-		// accumulating .tmp directories with every failed attempt.
+		// A failed clone cannot be resumed in the same directory, so remove
+		// it; the retry starts clean and failures do not pile up .tmp
+		// directories.
 		_ = os.RemoveAll(staging)
 
 		if domain.IsCancelled(err) {
@@ -99,11 +98,9 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 		return err
 	}
 
-	// runGit reporting success is not, by itself, proof staging exists on
-	// disk — verify directly before the rename depends on it. Surfacing a
-	// clear error here, with git's own output attached, is far more useful
-	// for diagnosis than letting a missing staging directory show up later
-	// as an opaque os.Rename "no such file or directory".
+	// git reported success, but check the directory is really there before
+	// the rename depends on it. If it is not, this error carries git's own
+	// output, which a bare "no such file or directory" from Rename would not.
 	if _, statErr := os.Stat(staging); statErr != nil {
 		return fmt.Errorf(
 			"git reported success but no mirror was produced at %s (git output: %s): %w",
@@ -113,13 +110,13 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 		)
 	}
 
-	// The clone completed fully — activate it.
+	// The only step that makes the mirror visible, and it is atomic.
 	if err := os.Rename(staging, target); err != nil {
 		return fmt.Errorf("activate cloned mirror: %w", err)
 	}
 
-	// This is a different directory from the one any earlier check looked
-	// at, so an old "passed" record no longer describes it.
+	// This is a new directory. A "passed fsck" record from before describes
+	// the old one (a recovery replaces a corrupt mirror), not this one.
 	e.fsck.forget(repo.Key())
 
 	e.logger.Emit(
@@ -132,16 +129,16 @@ func (e *Engine) cloneMirror(ctx context.Context, repo domain.Repo) error {
 }
 
 // cloneArgs is the git command that makes a new mirror of url at staging.
-// The "--" means nothing after it can be read as an option, whatever the URL
-// or path looks like. The URL has already been checked by ParseCloneURL, so
-// this is a second lock on the same door.
+// "--" ends option parsing, so neither the URL nor the path can be taken for
+// an option, whatever it looks like. ParseCloneURL has already validated the
+// URL; this is a second layer.
 func cloneArgs(url, staging string) []string {
 	return []string{"clone", "--mirror", "--", url, staging}
 }
 
 // updateArgs is the git command that brings the mirror at target up to date.
-// --prune is added only when the person asked for mirrors that follow upstream
-// deletions (config: sync.prune).
+// --prune is added only when sync.prune is set; without it, a branch deleted
+// upstream stays in the mirror, which is what a backup usually wants.
 func updateArgs(target string, prune bool) []string {
 	args := []string{"-C", target, "remote", "update"}
 	if prune {
@@ -150,6 +147,8 @@ func updateArgs(target string, prune bool) []string {
 	return args
 }
 
+// updateMirror fetches new data into an existing mirror and counts it as
+// updated or unchanged.
 func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 	start := time.Now()
 
@@ -163,6 +162,8 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 
 	defer os.Remove(askPass)
 
+	// Fingerprint the refs on both sides of the update to learn whether it
+	// changed anything.
 	before := e.refsFingerprint(ctx, target)
 
 	_, err = e.runGit(
@@ -193,9 +194,9 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 		return err
 	}
 
-	// "Unchanged" is a claim, so it needs both fingerprints and them being
-	// equal. If either could not be taken, say "updated": a count that
-	// overstates activity is better than one that hides a change.
+	// "Unchanged" is only reported when both fingerprints exist and match.
+	// If either is missing the mirror is called updated: overstating
+	// activity is the safer mistake.
 	after := e.refsFingerprint(ctx, target)
 	changed := before == "" || after == "" || before != after
 
@@ -217,18 +218,18 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 	return nil
 }
 
-// refsFingerprint summarises every ref (branch, tag, ...) of the mirror at
-// target and the commit each points at. Two equal fingerprints mean the
-// update brought nothing new, which is how a sync tells "updated" from
-// "unchanged". It returns "" if git could not list the refs.
+// refsFingerprint hashes every ref of the mirror at target together with the
+// commit it points at. Two equal fingerprints mean an update brought nothing
+// new. It returns "" if git could not list the refs.
 //
 // It reads local data only, so it is cheap next to the network update it
-// brackets.
+// surrounds.
 func (e *Engine) refsFingerprint(ctx context.Context, target string) string {
 
 	ctx, cancel := e.withGitTimeout(ctx)
 	defer cancel()
 
+	// The copy keeps gitSafetyArgs from being modified by append.
 	cmd := exec.CommandContext(
 		ctx,
 		"git",
@@ -239,7 +240,7 @@ func (e *Engine) refsFingerprint(ctx context.Context, target string) string {
 
 	output, err := cmd.Output()
 	if err != nil {
-		return ""
+		return "" // callers treat "" as "unknown", never as "unchanged"
 	}
 
 	sum := sha256.Sum256(output)
@@ -255,7 +256,6 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 
 	target := e.mirrorPath(repo)
 
-	// Clone if the mirror doesn't exist.
 	if _, err := os.Stat(target); os.IsNotExist(err) {
 		err := e.cloneMirror(ctx, repo)
 		if err == nil {
@@ -265,25 +265,27 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 		return err
 	}
 
-	// Validate the existing mirror before attempting to update it.
+	// Check the existing mirror before updating it, since fetching into a
+	// damaged repository can only make things worse.
 	if err := e.fsckIfDue(ctx, repo); err != nil {
 
-		// Corrupt mirrors cannot be updated; return error for retry logic.
 		if errors.Is(err, ErrMirrorCorrupt) {
 
-			// Log the corruption event.
 			e.logger.Emit(
 				logging.Events.Mirror.CorruptionDetected,
 				logging.WithRepo(repo),
 				logging.WithCause(domain.CauseCorruption),
 			)
 
-			// Quarantine the corrupt mirror.
+			// Set the corrupt mirror aside. It is only deleted once a fresh
+			// clone has been verified.
 			quarantinePath, qerr := e.quarantineMirror(repo)
 			if qerr != nil {
 				return qerr
 			}
 
+			// Cancelled between quarantine and recovery: leave the copy in
+			// quarantine for the next sync to resolve.
 			if ctx.Err() != nil {
 				e.logger.Emit(
 					logging.Events.Mirror.RecoveryDeferred,
@@ -293,7 +295,6 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 				return ctx.Err()
 			}
 
-			// Try to recover the corrupt mirror.
 			if rerr := e.recoverCorruptMirror(ctx, repo, quarantinePath); rerr != nil {
 
 				if domain.IsCancelled(rerr) {
@@ -324,12 +325,11 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 		return err
 	}
 
-	// Update the existing mirror.
 	err := e.updateMirror(ctx, repo)
 
-	// A mirror whose update failed is the one worth looking at, so make it
-	// due for a check at the next sync even if it passed one recently. An
-	// interruption says nothing about the mirror, so that does not count.
+	// A failed update makes the mirror suspect, so drop its "passed fsck"
+	// record and the next sync checks it again. An interruption says nothing
+	// about the mirror, so it does not count.
 	if err != nil && !domain.IsCancelled(err) {
 		e.fsck.forget(repo.Key())
 	}
@@ -337,19 +337,18 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 	return err
 }
 
-// syncMirror brings the mirror of repo up to date, then clears any
-// quarantined copies of it. It works the same for repositories and gists.
-//
-// The rule is that quarantine holds only unresolved mirrors, and a
-// mirror is resolved once its live copy is verified healthy.
+// syncMirror brings the mirror of repo up to date, then removes any
+// quarantined copies of it. Quarantine holds only unresolved mirrors, and a
+// mirror is resolved once its live copy is verified healthy. It works the
+// same for repositories and gists.
 func (e *Engine) syncMirror(ctx context.Context, repo domain.Repo) error {
 
 	if err := e.refreshMirror(ctx, repo); err != nil {
 		return err
 	}
 
-	// Best-effort: failing to tidy quarantine must not turn a mirror
-	// that synced successfully into a failed one.
+	// Best effort: a mirror that synced is not made a failure by a problem
+	// tidying quarantine.
 	if err := e.cleanupQuarantine(repo); err != nil {
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineCleanupFailed,
@@ -361,18 +360,18 @@ func (e *Engine) syncMirror(ctx context.Context, repo domain.Repo) error {
 	return nil
 }
 
-// recoverCorruptMirror clones a fresh mirror, validates it, and atomically replaces
-// the active mirror. The quarantined mirror is removed only after the
-// replacement has been verified.
+// recoverCorruptMirror replaces a quarantined mirror with a fresh, verified
+// clone. The quarantined copy is deleted only after the replacement passes
+// fsck, so the data is never held in one place only.
 func (e *Engine) recoverCorruptMirror(
 	ctx context.Context,
 	repo domain.Repo,
 	quarantine string,
 ) error {
 
-	// cloneMirror already stages to <mirror path>.tmp and only renames into
-	// place on success, so recovery's "clone fresh, verify, activate"
-	// need is met by cloneMirror + fsckMirror directly.
+	// cloneMirror already clones to a staging path and renames on success,
+	// so it is the "clone and activate" step. The fsck that follows is the
+	// "verify".
 	if err := e.cloneMirror(ctx, repo); err != nil {
 		return err
 	}
@@ -381,7 +380,8 @@ func (e *Engine) recoverCorruptMirror(
 		return err
 	}
 
-	// Remove the quarantined mirror after successful replacement.
+	// The replacement is verified, so the quarantined copy has done its job.
+	// Failing to remove it is logged only; the next sync retries.
 	if err := os.RemoveAll(quarantine); err != nil {
 		e.logger.Emit(
 			logging.Events.Mirror.QuarantineCleanupFailed,
@@ -393,13 +393,10 @@ func (e *Engine) recoverCorruptMirror(
 	return nil
 }
 
-// gitErrorMessage picks the most useful diagnostic text available after
-// a failed runGit call. When git ran and exited non-zero, output holds
-// git's actual stderr/stdout text and err is just an *exec.ExitError
-// carrying an exit code with no message — so output is preferred. When
-// the process never started at all (e.g. permission denied on the git
-// binary), output is empty and err itself carries the real message, so
-// that's used as the fallback.
+// gitErrorMessage returns the most useful text after a failed git run. If
+// git ran, its own output explains the failure and the error is only an exit
+// code, so the output is used. If git never started (say, a permission error
+// on the binary) there is no output and the error itself is the message.
 func gitErrorMessage(output []byte, err error) string {
 
 	msg := strings.TrimSpace(string(output))

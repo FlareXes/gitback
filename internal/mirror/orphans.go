@@ -1,6 +1,6 @@
-// Orphan detection: finds mirrors on disk that the current inventory (`gitback discover`)
-// no longer lists. GitBack never deletes these. They are only reported,
-// via `gitback health`, and the user decides what to do.
+// Orphan detection finds mirrors on disk that the current inventory no
+// longer lists. GitBack never deletes them: `gitback health` reports them
+// and the user decides.
 
 package mirror
 
@@ -26,8 +26,8 @@ type Orphans struct {
 	Repositories []string
 	Gists        []string
 
-	// Quarantined mirrors: corrupt, and their upstream is gone too, so
-	// automatic recovery (a fresh clone) can never happen.
+	// Quarantined mirrors: corrupt, and no longer in the inventory, so the
+	// fresh clone that would normally recover them is never made.
 	QuarantinedRepositories []string
 	QuarantinedGists        []string
 }
@@ -36,9 +36,9 @@ type Orphans struct {
 // when a path is already quarantined, e.g. "name.git.2026-09-20T16-36-29Z".
 var quarantineTimestampSuffix = regexp.MustCompile(`\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$`)
 
-// canonicalMirrorName strips a quarantine timestamp suffix so a mirror
-// quarantined more than once maps to one canonical name. It is a no-op
-// for live mirrors, which never carry the suffix.
+// canonicalMirrorName strips a quarantine timestamp suffix, so every copy of
+// a mirror quarantined more than once has the same name. Live mirrors never
+// carry the suffix and come back unchanged.
 func canonicalMirrorName(name string) string {
 	return quarantineTimestampSuffix.ReplaceAllString(name, "")
 }
@@ -56,9 +56,9 @@ func orphanName(repo domain.Repo) string {
 // scanRepositoryMirrors lists every "<owner>/<name>.git" directory
 // under base/repositories. A missing directory means none exist.
 //
-// A directory whose name could not be a mirror GitBack created (a
-// character GitHub does not allow in a name, say) is skipped: it is not
-// a Repo, and nothing here may treat it as one.
+// A directory that GitBack could not have created (a character GitHub does
+// not allow in a name, say) is skipped: it is not a Repo, and nothing here
+// may treat it as one.
 func scanRepositoryMirrors(base string) ([]domain.Repo, error) {
 
 	dirName := domain.KindRepository.DirName()
@@ -89,8 +89,8 @@ func scanRepositoryMirrors(base string) ([]domain.Repo, error) {
 
 			name := canonicalMirrorName(entry.Name())
 
-			// Only directories named *.git are mirrors; this also skips
-			// leftovers like "<name>.git.tmp" from an interrupted recovery.
+			// Only directories ending in .git are mirrors. This also skips
+			// "<name>.git.tmp", a clone left by an interrupted run.
 			if !entry.IsDir() || !strings.HasSuffix(name, ".git") {
 				continue
 			}
@@ -163,8 +163,7 @@ func orphansIn(
 		return nil, err
 	}
 
-	// A set, because a mirror quarantined twice appears twice on disk
-	// but is one logical orphan.
+	// A set: a mirror quarantined twice is two directories but one orphan.
 	seen := make(map[string]struct{})
 
 	for _, repo := range found {
@@ -182,13 +181,13 @@ func orphansIn(
 	return names, nil
 }
 
-// findCategory finds orphans for one category (repositories or gists),
-// both live and quarantined, against that category's inventory file.
+// findCategory finds the orphans of one kind, live and quarantined, by
+// comparing the mirrors on disk with that kind's inventory file.
 //
-// A missing inventory returns no orphans and no error: discovery hasn't
-// run, so there is nothing to compare against. An inventory that exists
-// but is empty is compared as-is, so every mirror is reported. That is
-// accurate, and usually a useful signal (e.g. the token lost access).
+// A missing inventory returns nothing: discovery has not run, so there is
+// nothing to compare against. An inventory that exists but is empty is taken
+// at its word and every mirror is reported, which is accurate and often the
+// first sign that the token lost access.
 func findCategory(
 	kind domain.Kind,
 	inventoryFile string,
@@ -226,9 +225,9 @@ func findCategory(
 // FindOrphans reports mirrors on disk that the current inventory no
 // longer lists. It never modifies anything.
 //
-// If a category can't be checked (e.g. its inventory is unreadable),
-// the other category's results are still returned alongside a non-nil
-// error, so one bad file doesn't hide everything else.
+// If one kind cannot be checked (its inventory is unreadable, say), the
+// other kind's result is still returned with the error, so one bad file does
+// not hide everything else.
 func FindOrphans(cfg *config.Config, paths store.Paths) (Orphans, error) {
 
 	var result Orphans
@@ -245,8 +244,9 @@ func FindOrphans(cfg *config.Config, paths store.Paths) (Orphans, error) {
 		errs = append(errs, fmt.Errorf("repositories: %w", err))
 	}
 
-	// With gist backup disabled the gist inventory isn't refreshed, so
-	// there is no reliable current truth to compare gists against.
+	// With gist backup off the gist inventory is no longer refreshed, so
+	// comparing against it would mean nothing. CountLiveGistMirrors reports
+	// those mirrors instead.
 	if cfg.GitHub.BackupGists {
 
 		result.Gists, result.QuarantinedGists, err = findCategory(
@@ -263,12 +263,10 @@ func FindOrphans(cfg *config.Config, paths store.Paths) (Orphans, error) {
 	return result, errors.Join(errs...)
 }
 
-// CountLiveGistMirrors returns how many gist mirrors currently exist on
-// disk, regardless of the inventory. Used by gitback health to report
-// leftover gist mirrors when gist backup has been disabled. Unlike
-// FindOrphans, this deliberately does not compare against the
-// inventory, since a disabled category's inventory isn't being kept
-// current at all.
+// CountLiveGistMirrors returns how many gist mirrors exist on disk,
+// whatever the inventory says. `gitback health` uses it to report gist
+// mirrors left behind after gist backup was turned off, a case FindOrphans
+// skips because the gist inventory is then no longer kept up to date.
 func CountLiveGistMirrors(cfg *config.Config) (int, error) {
 	found, err := scanGistMirrors(cfg.Storage.MirrorRoot)
 	if err != nil {

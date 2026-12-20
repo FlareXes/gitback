@@ -23,6 +23,9 @@ var chmodScript = os.Chmod
 // removes the file itself and returns no name, so nothing is left behind.
 func (e *Engine) createAskPassScript() (string, error) {
 
+	// git runs this script whenever it needs a credential, passing the
+	// prompt as $1. The username is a placeholder: GitHub accepts any
+	// non-empty name when the password is a token.
 	content := `#!/bin/sh
 
 case "$1" in
@@ -51,13 +54,14 @@ esac
 		return "", err
 	}
 
-	// Close can report a write that only failed now (a full disk), so its
-	// error counts.
+	// Close can be where a buffered write fails (a full disk), so its error
+	// is checked.
 	if err := file.Close(); err != nil {
 		os.Remove(name)
 		return "", err
 	}
 
+	// CreateTemp makes the file 0600; git needs to execute it.
 	if err := chmodScript(name, 0700); err != nil {
 		os.Remove(name)
 		return "", err
@@ -67,10 +71,10 @@ esac
 }
 
 // removeStaleAskPassScripts deletes helper scripts that earlier runs left
-// behind. A run removes its own scripts as it goes, so any that exist now
-// belong to a run that was killed: a second Ctrl+C, SIGKILL, a crash. The
-// run lock means no other GitBack run is using them. They hold no secret, so
-// this is tidiness, not security. Failures are ignored for the same reason.
+// behind. A run removes its own as it goes, so any that exist now belong to
+// a run that was killed (a second Ctrl+C, SIGKILL, a crash). The run lock
+// guarantees no live run is using them. They hold no secret, so this is
+// tidiness and its failures are ignored.
 func (e *Engine) removeStaleAskPassScripts() {
 
 	stale, err := filepath.Glob(filepath.Join(e.paths.TempDir, askPassPattern))
@@ -89,6 +93,10 @@ func (e *Engine) removeStaleAskPassScripts() {
 func (e *Engine) gitEnv(askPass string) []string {
 
 	env := e.isolatedGitEnv()
+
+	// The inherited environment may already hold these (the token can
+	// arrive as GITBACK_TOKEN). Remove them so each appears exactly once,
+	// with the value set below.
 	env = filterEnv(env, "GITBACK_TOKEN", "GIT_ASKPASS", "GIT_TERMINAL_PROMPT")
 
 	env = append(env, "GIT_ASKPASS="+askPass)
@@ -99,15 +107,16 @@ func (e *Engine) gitEnv(askPass string) []string {
 }
 
 // inheritedGitVars are the environment variables that can change what git
-// does or where it looks, and that GitBack therefore never inherits: they
+// does or where it looks, and that GitBack therefore never passes on: they
 // could redirect a clone, inject configuration, load a helper program, or
-// point git at another repository. Names ending in "_" match as prefixes.
+// point git at another repository. A name also matches the variables that
+// continue it with an underscore, so GIT_CONFIG covers GIT_CONFIG_GLOBAL.
 //
 // Variables that only affect transport (HTTPS_PROXY, SSL_CERT_FILE,
 // GIT_SSL_CAINFO, GIT_CURL_VERBOSE) are kept, because corporate networks
 // need them.
 var inheritedGitVars = []string{
-	"GIT_CONFIG", // GIT_CONFIG, GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n, ...
+	"GIT_CONFIG", // also GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n, ...
 	"GIT_DIR",
 	"GIT_WORK_TREE",
 	"GIT_INDEX_FILE",
@@ -124,12 +133,12 @@ var inheritedGitVars = []string{
 
 // isolatedGitEnv is the environment every git subprocess starts from.
 //
-// GitBack's git calls must behave the same on every machine and must not be
-// steered by the person's own git setup. Without this, a global credential
-// helper would be handed the GitHub token and could write it to disk in plain
-// text, and a global url.<base>.insteadOf rule could quietly send a clone
-// somewhere else. So git's global and system configuration are switched off
-// and the variables in inheritedGitVars are dropped.
+// git must behave the same on every machine and not be steered by the
+// person's own git setup. A global credential helper would be handed the
+// token and could store it in plain text, and a global url.<base>.insteadOf
+// rule could send a clone somewhere else. So git's global and system
+// configuration are switched off and the variables in inheritedGitVars are
+// dropped.
 func (e *Engine) isolatedGitEnv() []string {
 
 	var env []string
@@ -144,6 +153,7 @@ func (e *Engine) isolatedGitEnv() []string {
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_CONFIG_NOSYSTEM=1", // for git older than 2.32, which ignores GIT_CONFIG_SYSTEM
+		// Limits git, and anything it spawns, to the transports GitBack uses.
 		"GIT_ALLOW_PROTOCOL="+e.protocols,
 
 		// Stop a connection that has gone quiet long before the overall
@@ -169,13 +179,13 @@ func isInheritedGitVar(kv string) bool {
 }
 
 // gitSafetyArgs go before the subcommand of every git call. An empty
-// credential.helper clears any helper list, so even a helper configured in
-// the mirror's own config cannot receive the token.
+// credential.helper value clears the list of helpers, including any set in
+// the mirror's own config, which the environment settings above do not
+// reach. None can receive the token.
 var gitSafetyArgs = []string{"-c", "credential.helper="}
 
-// filterEnv returns env with any entries for the given keys removed.
-// Keys are compared exactly as they appear before "=", matching how
-// os.Environ() formats entries.
+// filterEnv returns env without the entries for keys. It reuses env's
+// storage, so the caller must not use env afterwards.
 func filterEnv(env []string, keys ...string) []string {
 
 	filtered := env[:0]

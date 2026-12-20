@@ -33,6 +33,7 @@ func causeOf(err error) domain.Cause {
 // noisy failure cannot bloat the log or mirrors.json.
 const maxGitMessage = 2000
 
+// truncateMessage cuts msg to maxGitMessage bytes.
 func truncateMessage(msg string) string {
 	if len(msg) <= maxGitMessage {
 		return msg
@@ -40,7 +41,7 @@ func truncateMessage(msg string) string {
 	return msg[:maxGitMessage] + "… (truncated)"
 }
 
-// A rule maps phrases in git's output to a category. Phrases are matched
+// gitRule maps phrases in git's output to a category. Phrases are matched
 // case-insensitively. retry says whether trying the same command again could
 // plausibly help.
 type gitRule struct {
@@ -49,8 +50,10 @@ type gitRule struct {
 	phrases []string
 }
 
-// gitRules are checked in order; the first match wins. Anything that matches
-// nothing stays unclassified and is retried, as it always was: "never guess".
+// gitRules are checked in order and the first match wins, so a specific
+// phrase must come before a general one. Output that matches nothing stays
+// unclassified and is retried: a category is only given when the message
+// makes it certain.
 var gitRules = []gitRule{
 	// Waiting will not fix these: the answer from GitHub will be the same.
 	{domain.CauseAuthFailure, false, []string{

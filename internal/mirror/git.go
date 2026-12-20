@@ -40,7 +40,10 @@ func (e *Engine) withGitTimeout(ctx context.Context) (context.Context, context.C
 	return context.WithCancel(ctx)
 }
 
-// Execute a git command with retry support.
+// runGit runs git with args (after gitSafetyArgs) and returns its combined
+// output. Failures that may pass are retried with a growing delay; the rest
+// return at once. A timeout, a cancelled context and a full disk are never
+// retried. repo is only used to label log entries.
 func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, args ...string) ([]byte, error) {
 
 	var lastErr error
@@ -92,16 +95,14 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 		}
 		lastOutput = output
 
-		// If the context is already canceled (e.g. Ctrl+C/SIGTERM via
-		// runCancelable), stop retrying immediately rather than
-		// attempting another doomed subprocess spawn.
+		// Cancelled (Ctrl+C, SIGTERM): do not start another process just to
+		// have it killed.
 		if ctx.Err() != nil {
 			return lastOutput, ctx.Err()
 		}
 
-		// A full disk is not transient: retrying only burns 15s of
-		// backoff per repo and hits the same wall. Fail fast and let
-		// the caller stop the run.
+		// A full disk will not clear by itself. Returning now, rather than
+		// waiting out the backoff, lets the caller stop the whole run.
 		if derr := store.ExecDiskFull(err, output, e.cfg.Storage.MirrorRoot); store.IsDiskFull(derr) {
 			return lastOutput, derr
 		}
@@ -122,13 +123,9 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 			}),
 		)
 
-		// Linear backoff: attempt 1 -> 5s, attempt 2 -> 10s.
-		//
-		// time.Sleep is not context-aware — it always runs for its
-		// full duration regardless of cancellation. Using a select on
-		// ctx.Done() alongside a timer means a signal arriving mid-wait
-		// interrupts the backoff immediately instead of forcing the
-		// shutdown to wait out up to 10s of a pointless sleep.
+		// Linear backoff: n times retryWait (5s by default, then 10s). A
+		// timer in a select, not time.Sleep, so Ctrl+C ends the wait at once
+		// instead of after the full delay.
 		wait := time.Duration(attempt) * e.retryWait
 		timer := time.NewTimer(wait)
 
