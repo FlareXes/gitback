@@ -14,8 +14,9 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// verifyToken asks GitHub who a token belongs to. A variable so tests do not
-// need the network.
+// verifyToken asks GitHub which account a token belongs to; a token that
+// GitHub rejects is an error. It is a variable so tests do not need the
+// network.
 var verifyToken = ghauth.Login
 
 // InitOptions says how to set up a new installation.
@@ -44,9 +45,19 @@ type InitResult struct {
 	ConfigFile string
 }
 
-// Init creates a new installation: default configuration, directories and
-// (optionally) the saved token. The token is checked against GitHub before
-// anything is written to disk.
+// Init creates a new installation. In order, it:
+//
+//  1. Refuses if one already exists, unless opts.Force is set.
+//  2. Creates the directories and the default configuration in memory.
+//  3. Obtains the token (this is where a person is prompted).
+//  4. Verifies the token with GitHub.
+//  5. Writes config.toml and, if opts.SaveToken is set, the token file.
+//  6. Loads the new configuration back, to prove it is valid.
+//
+// The order is deliberate. The existing-installation check comes first so a
+// refused person is never asked for a token, and nothing is written until the
+// token has been verified, so a mistyped token leaves no half-made
+// installation behind.
 func Init(ctx context.Context, opts InitOptions, progress domain.Progress) (*InitResult, error) {
 	paths, err := store.Resolve(opts.Home)
 	if err != nil {
@@ -86,7 +97,8 @@ func Init(ctx context.Context, opts InitOptions, progress domain.Progress) (*Ini
 		return nil, err
 	}
 
-	// Validate the token before saving anything.
+	// A bounded wait: init is interactive and a hung request would look
+	// like a frozen program.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -122,8 +134,11 @@ func Init(ctx context.Context, opts InitOptions, progress domain.Progress) (*Ini
 	return result, nil
 }
 
-// existingInstallation reports which markers of a previous `gitback init`
-// are present on disk, so init does not silently overwrite a token or data.
+// existingInstallation returns a label for each file a previous
+// `gitback init` or run would have left (config, token, mirror state,
+// inventories) that exists now, so Init can refuse instead of silently
+// overwriting a token or data. A file whose existence cannot be determined
+// (a permission error, say) is an error, not "absent".
 func existingInstallation(paths store.Paths) ([]string, error) {
 	candidates := []struct {
 		label string
