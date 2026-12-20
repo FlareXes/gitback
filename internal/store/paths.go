@@ -151,16 +151,15 @@ func xdgDir(getenv func(string) string, variable, home, fallback string) string 
 }
 
 // newFromEnv is where the default layout is defined. With none of the XDG_*
-// variables set it gives the same paths GitBack has always used:
+// variables set it gives:
 //
 //	config  ~/.config/gitback          (XDG_CONFIG_HOME)
 //	data    ~/.local/share/gitback     (XDG_DATA_HOME)
 //	logs    ~/.local/state/gitback     (XDG_STATE_HOME)
 //
-// state/ lives inside the data directory, and so does the lock file. It used
-// to sit in the shared temporary directory, where another local user could
-// pre-create it, point it elsewhere, or hold it to stop backups; state/ is
-// private to the owner (mode 0700).
+// state/ lives inside the data directory, and so does the lock file. They are
+// not kept in a shared temporary directory, where another local user could
+// pre-create the lock, redirect it, or hold it to stop backups.
 func newFromEnv(home string, getenv func(string) string) Paths {
 	configDir := xdgDir(getenv, "XDG_CONFIG_HOME", home, ".config")
 	dataDir := xdgDir(getenv, "XDG_DATA_HOME", home, filepath.Join(".local", "share"))
@@ -184,9 +183,9 @@ func newFromEnv(home string, getenv func(string) string) Paths {
 	}
 }
 
-// EnsureDirs creates every directory this Paths needs. Missing directories
-// are treated as recoverable — commands like `gitback sync` should work
-// again even if state/gitback dirs were deleted out from under GitBack.
+// EnsureDirs creates every directory this Paths needs, owner-only. It is safe
+// to call on every start, so a command still works after a directory was
+// deleted by hand.
 func (l Paths) EnsureDirs() error {
 	dirs := []string{
 		l.ConfigDir,

@@ -56,6 +56,9 @@ func SaveMirrors(
 	)
 }
 
+// LoadMirrors reads mirrors.json. A missing file satisfies
+// errors.Is(err, os.ErrNotExist), which is how callers tell "no sync has run
+// yet" from a damaged file.
 func LoadMirrors(path string) (*MirrorState, error) {
 
 	file, err := os.Open(path)

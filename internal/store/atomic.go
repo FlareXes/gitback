@@ -7,14 +7,9 @@ import (
 	"path/filepath"
 )
 
-// AtomicWriteFile safely replaces a file using a temporary file and an
-// atomic rename.
-//
-// The temporary file is created in the destination directory to ensure
-// the rename operation is atomic on the same
-//
-// On success, the destination file is either completely replaced or left
-// untouched if an error occurs.
+// AtomicWriteFile replaces the file at path with whatever write produces.
+// A reader, or a crash, sees either the whole old file or the whole new
+// one, never a partly written file. perm is the mode of the new file.
 func AtomicWriteFile(
 	path string,
 	perm os.FileMode,
@@ -23,6 +18,8 @@ func AtomicWriteFile(
 
 	dir := filepath.Dir(path)
 
+	// The temporary file goes in the destination's own directory because
+	// rename is atomic only within one filesystem; /tmp could be another.
 	tmp, err := os.CreateTemp(
 		dir,
 		".gitback-*",
@@ -37,9 +34,12 @@ func AtomicWriteFile(
 
 	tmpPath := tmp.Name()
 
-	// Remove the temporary file unless the rename succeeds.
+	// Cleans up after any failure below. After a successful rename the path
+	// no longer exists, so this removal does nothing.
 	defer os.Remove(tmpPath)
 
+	// CreateTemp always makes the file 0600; set the mode the caller asked
+	// for before any data is written into it.
 	if err := tmp.Chmod(perm); err != nil {
 
 		tmp.Close()
@@ -57,7 +57,8 @@ func AtomicWriteFile(
 		return err
 	}
 
-	// Flush file contents to disk before replacing the destination.
+	// The data must reach the disk before the rename. Otherwise a power
+	// cut could leave the new name pointing at an empty or partial file.
 	if err := tmp.Sync(); err != nil {
 
 		tmp.Close()
@@ -87,7 +88,8 @@ func AtomicWriteFile(
 		)
 	}
 
-	// Flush the directory metadata so the rename itself becomes durable.
+	// A rename is only a change to the directory, so sync the directory too,
+	// or a power cut could still bring the old file back.
 	dirHandle, err := os.Open(dir)
 	if err != nil {
 		return fmt.Errorf(

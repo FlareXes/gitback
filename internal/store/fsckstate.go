@@ -22,7 +22,8 @@ type FsckState struct {
 	Verified map[string]string `json:"verified"`
 }
 
-// SaveFsckState writes the state atomically.
+// SaveFsckState records, for each mirror key, when it last passed fsck. The
+// file is replaced atomically.
 func SaveFsckState(path string, now time.Time, verified map[string]time.Time) error {
 
 	state := FsckState{
