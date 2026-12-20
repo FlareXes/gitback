@@ -10,9 +10,11 @@ import "time"
 //     log entries, `gitback health`): local time with a numeric offset,
 //     which a SIEM can parse and convert.
 
-// Wall formats t as local time in RFC 3339 with a numeric UTC offset, for
-// example "2026-09-28T11:26:16+05:30". It is used for structured log
-// entries, mirrors.json and the `health` report.
+// Wall formats t in RFC 3339 with a numeric UTC offset, for example
+// "2026-09-28T11:26:16+05:30". It uses t's own zone and does no conversion, so
+// callers pass time.Now(), which is local, to get local time. It is used for
+// structured log entries, mirrors.json and the `health` report. The offset
+// is what lets a reader convert it, so a time is never ambiguous.
 func Wall(t time.Time) string {
 	return t.Format(time.RFC3339)
 }

@@ -58,12 +58,24 @@ const (
 
 // Event is one thing a long operation tells the person about. Libraries
 // build Events; only the command-line layer decides how they look.
+//
+// Which fields are set depends on Kind, and each EventKind says which.
+// Unset fields are zero values, so a renderer can ignore the ones its Kind
+// does not use.
 type Event struct {
-	Kind    EventKind
-	Stage   Stage
+	Kind EventKind
+
+	// Stage is the stage the event belongs to. Only the stage events set it.
+	Stage Stage
+
+	// Subject is the mirror an event is about, as Repo.Key().
 	Subject string
-	Text    string
-	Cause   Cause
+
+	// Text is the line to show, or for EventMirrorChanged the Change* value.
+	Text string
+
+	// Cause is the failure category on EventMirrorFailed, when it is known.
+	Cause Cause
 
 	// Done and Total are a count for EventWorking ("23 of 78").
 	Done, Total int
@@ -109,7 +121,9 @@ func (p Progress) Warnf(format string, args ...any) {
 	p.Emit(Event{Kind: EventWarning, Text: fmt.Sprintf(format, args...)})
 }
 
-// Working reports what is happening right now.
+// Working reports what is happening right now, as text only. An event with a
+// count ("23 of 78") is built by hand with Done and Total set, and goes through
+// Emit.
 func (p Progress) Working(text string) {
 	p.Emit(Event{Kind: EventWorking, Text: text})
 }
