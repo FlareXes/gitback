@@ -107,7 +107,9 @@ func scanRepositoryMirrors(base string) ([]domain.Repo, error) {
 	return found, nil
 }
 
-// scanGistMirrors lists every "<id>.git" directory under base/gists.
+// scanGistMirrors lists every "<id>.git" directory under base/gists, with the
+// same rules as scanRepositoryMirrors: a missing directory means none, and
+// timestamped quarantine copies are folded onto their plain name.
 func scanGistMirrors(base string) ([]domain.Repo, error) {
 
 	dirName := domain.KindGist.DirName()
@@ -150,8 +152,10 @@ func scanMirrors(base string, kind domain.Kind) ([]domain.Repo, error) {
 	return scanRepositoryMirrors(base)
 }
 
-// orphansIn returns the sorted, de-duplicated names of mirrors of one kind
-// under base that are not in keep.
+// orphansIn returns the names of mirrors of one kind found under base (the
+// mirror root or the quarantine root) that are not in keep, the set of repos
+// the inventory lists. The names are de-duplicated and sorted, so the report
+// is stable between runs.
 func orphansIn(
 	kind domain.Kind,
 	base string,

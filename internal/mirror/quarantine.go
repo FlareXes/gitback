@@ -13,9 +13,13 @@ import (
 )
 
 // quarantineMirror moves a corrupt mirror out of the live tree into the
-// quarantine tree and returns its new path. It is a rename, so it is
-// instant and keeps all the data. The copy stays until a verified
-// replacement exists (see recoverCorruptMirror).
+// quarantine tree, which has the same layout, and returns its new path. It
+// is a rename, so it is instant and keeps all the data. The copy stays until
+// a verified replacement exists (see recoverCorruptMirror).
+//
+// If the mirror was already quarantined before and is still there, that
+// earlier copy is kept and this one gets a timestamp suffix, so quarantine
+// never overwrites unresolved data.
 func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
 	target := e.mirrorPath(repo)
@@ -65,7 +69,10 @@ func (e *Engine) quarantineMirror(repo domain.Repo) (string, error) {
 
 // cleanupQuarantine removes every quarantined copy of repo's mirror: the
 // plain "name.git" and any "name.git.<timestamp>" copies left by repeated
-// quarantines. Errors are collected so one stuck copy does not stop the rest.
+// quarantines. It runs after the live mirror has been verified, when the
+// quarantined data has served its purpose. Nothing quarantined is not an
+// error. Errors are collected so one stuck copy does not stop the rest, and
+// the logged entry lists what was removed.
 func (e *Engine) cleanupQuarantine(repo domain.Repo) error {
 
 	quarantined := e.cfg.Mirrors().Quarantined(repo)

@@ -21,9 +21,15 @@ type MirrorState struct {
 	Gists        []domain.Outcome `json:"gists"`
 }
 
-// SaveMirrors writes mirrors.json. syncCompletedAt is when the last sync that
-// ran to the end finished; pass the zero time when there has been none, and
-// the field is left out.
+// SaveMirrors writes mirrors.json, the record of how the last sync went: when
+// it started, when the last complete sync finished, and one Outcome per
+// repository and gist. `gitback health` and `gitback snapshot` both read it.
+//
+// syncCompletedAt is when the last sync that ran to the end finished, which
+// is not necessarily this one: an interrupted sync passes the previous value
+// so that health does not mistake it for a fresh one. Pass the zero time
+// when there has never been a complete sync, and the field is left out. The
+// file is replaced atomically.
 func SaveMirrors(
 	path string,
 	syncStartedAt time.Time,

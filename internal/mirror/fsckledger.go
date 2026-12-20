@@ -148,8 +148,10 @@ func (e *Engine) saveFsckLedger() {
 }
 
 // fsckIfDue runs fsck on an existing mirror unless it passed one recently
-// enough. It only decides whether to look; acting on a bad verdict
-// (quarantine, recovery) is the caller's job.
+// enough, as set by sync.fsck_interval_days. It consults the ledger, and
+// either logs that the check was skipped (with when it last passed) or runs
+// fsckMirror and returns its result. It only decides whether to look;
+// acting on a bad verdict (quarantine, recovery) is refreshMirror's job.
 func (e *Engine) fsckIfDue(ctx context.Context, repo domain.Repo) error {
 
 	now := e.now()

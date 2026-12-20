@@ -61,9 +61,14 @@ type Engine struct {
 	abort context.CancelCauseFunc
 }
 
-// New returns an engine ready to sync. It fails when there is no GitHub
-// token: every git call needs one, so without it each repository would fail
-// in turn and the run would only end after trying them all.
+// New returns an engine ready to sync, with its production settings: clone
+// URLs from the repo, https as the only git transport, and a 5 second retry
+// backoff unit. The GitHub token is read here (GITBACK_TOKEN first, then the
+// token file) and kept in memory for the run.
+//
+// New fails when there is no token. Every git call needs one, so without it
+// each repository would fail in turn and the run would only end after
+// trying them all.
 func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) (*Engine, error) {
 
 	token, err := config.ReadToken(paths, logger)
@@ -91,9 +96,23 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 }
 
 // Sync brings every mirror in the inventory up to date and records the result
-// in mirrors.json. It returns nil only if every mirror succeeded. A
-// *domain.PartialError means the run finished with some failures; a
-// cancellation or a full disk ends it early, after the state is saved.
+// in mirrors.json. For each repository it clones a missing mirror, repairs a
+// corrupt one, or fetches new data into a healthy one (refreshMirror), using
+// a pool of sync.workers goroutines.
+//
+// The steps are: read the inventories, run the pool, save mirrors.json and
+// the fsck ledger, log a summary, then decide the result:
+//
+//   - nil: every mirror succeeded.
+//   - *domain.PartialError: the run finished but some mirrors failed.
+//   - the cancellation error: Ctrl+C or SIGTERM; progress up to then is saved.
+//   - an error wrapping a disk-full cause: the first worker to hit a full
+//     disk stopped the whole run.
+//   - any other error: the inventories could not be read, or the state could
+//     not be saved.
+//
+// mirrors.json is written on every outcome except an unreadable inventory,
+// so a failed or interrupted run is still visible to `gitback health`.
 func (e *Engine) Sync(parent context.Context) error {
 
 	// A full disk fails every worker the same way. Cancelling with a cause
@@ -205,8 +224,10 @@ func (e *Engine) syncResult(repositories, gists []domain.Outcome) string {
 	)
 }
 
-// logSyncSummary records the run's totals in the log, in contrast to
-// syncResult, which is the line shown to the person.
+// logSyncSummary writes the run's totals to the log as one structured entry:
+// per kind, how many mirrors are healthy, interrupted and failed, plus how
+// many were cloned, updated, unchanged and recovered. syncResult is the
+// one-line version shown to the person; this one is for later analysis.
 func (e *Engine) logSyncSummary(
 	syncStartedAt time.Time,
 	repositories []domain.Outcome,

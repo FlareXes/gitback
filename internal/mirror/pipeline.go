@@ -15,12 +15,18 @@ import (
 )
 
 // syncAll mirrors every repo in repos with one pool of workers and returns
-// the outcomes, split into repositories and gists.
+// the outcomes, split into repositories and gists. It is the part of a sync
+// that runs concurrently: a producer queues the repos (dispatchJobs), the
+// workers sync them (see worker), and this function collects their outcomes
+// as they arrive, reporting progress for each (reportOutcome).
 //
-// Repositories and gists share one pool, queued repositories first. Separate
-// pools would leave workers idle: the gist pool could not start until the
-// slowest repository finished. Repositories go first because they matter
-// most if the run is interrupted.
+// Repositories and gists share one pool, queued repositories first. With a
+// pool per kind, the gists could not start until the slowest repository
+// finished, so with 3 workers one huge clone would leave 2 idle for as long
+// as it ran. A shared pool lets them move on to the gists. Repositories go
+// first because they matter most if the run is interrupted.
+//
+// The returned slices are in completion order, not inventory order.
 func (e *Engine) syncAll(ctx context.Context, repos []domain.Repo) (repositories, gists []domain.Outcome) {
 
 	jobs := make(chan domain.Repo)
@@ -211,7 +217,8 @@ func (e *Engine) dispatchJobs(ctx context.Context, repos []domain.Repo, jobs cha
 }
 
 // completeRecord turns the pool's outcomes into the record of the whole
-// inventory, which is what mirrors.json must hold. After an interruption the
+// inventory, which is what mirrors.json must hold: one Outcome for every repo
+// in repos, whether or not the pool reached it. After an interruption the
 // outcomes alone would make the backup look healthier than it is:
 //
 //   - A repo the pool never reached has no outcome. It is added here as
@@ -260,7 +267,10 @@ func (e *Engine) completeRecord(repos []domain.Repo, repositories, gists []domai
 }
 
 // failUnmirrored rewrites cancelled outcomes whose mirror is not on disk as
-// failures (see completeRecord). It changes outcomes in place.
+// failures, with a message saying the first clone never happened and
+// `gitback sync` will finish it (see completeRecord for why). It checks the
+// disk only for outcomes that are cancelled, and it changes outcomes in
+// place and returns the same slice.
 func (e *Engine) failUnmirrored(byKey map[string]domain.Repo, outcomes []domain.Outcome) []domain.Outcome {
 
 	for i, o := range outcomes {

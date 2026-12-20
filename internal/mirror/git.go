@@ -40,10 +40,23 @@ func (e *Engine) withGitTimeout(ctx context.Context) (context.Context, context.C
 	return context.WithCancel(ctx)
 }
 
-// runGit runs git with args (after gitSafetyArgs) and returns its combined
-// output. Failures that may pass are retried with a growing delay; the rest
-// return at once. A timeout, a cancelled context and a full disk are never
-// retried. repo is only used to label log entries.
+// runGit runs git with args and returns its combined output. It is the one
+// place GitBack runs git against GitHub, so retries, timeouts and error
+// classification live here. gitSafetyArgs go before args, and env is the
+// environment the process gets (see gitEnv). repo only labels log entries.
+//
+// Each attempt runs under its own timeout. If git fails, classifyGit
+// decides from its output whether trying again can help; if so, runGit waits
+// n times retryWait after attempt n and tries again, up to
+// sync.retry_attempts. It returns at once, without retrying, for:
+//
+//   - a timeout (returned as ErrGitTimeout)
+//   - a cancelled run
+//   - a full disk (returned as the disk-full error)
+//   - an error that classifyGit calls permanent, such as bad credentials
+//
+// A failure is returned as a *gitError carrying git's own message and the
+// cause when it was established.
 func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, args ...string) ([]byte, error) {
 
 	var lastErr error

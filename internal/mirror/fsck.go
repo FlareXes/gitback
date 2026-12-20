@@ -77,10 +77,20 @@ func classifyFsckFailure(err error, output string) error {
 	return fmt.Errorf("%w: %s", ErrMirrorCorrupt, detail)
 }
 
-// fsckMirror runs `git fsck` on repo's mirror. It returns nil if the mirror
-// is intact, an error wrapping ErrMirrorCorrupt or ErrMirrorUnverifiable
-// otherwise, and the cancellation error if the run was interrupted. The
-// result is also recorded in the fsck ledger.
+// fsckMirror checks the integrity of repo's mirror by running `git fsck`
+// against it, under the same per-command timeout as other git calls. It
+// returns:
+//
+//   - nil if the mirror is intact. The pass is recorded in the fsck ledger
+//     with the current time.
+//   - an error wrapping ErrMirrorCorrupt if fsck found damage. The caller
+//     quarantines the mirror.
+//   - an error wrapping ErrMirrorUnverifiable if fsck could not give a
+//     verdict (see classifyFsckFailure). The mirror is left alone.
+//   - the cancellation error if the run was interrupted mid-check.
+//
+// Any failure removes the mirror's "passed" record, and every outcome is
+// logged.
 func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 
 	target := e.mirrorPath(repo)

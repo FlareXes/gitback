@@ -7,9 +7,22 @@ import (
 	"path/filepath"
 )
 
-// AtomicWriteFile replaces the file at path with whatever write produces.
-// A reader, or a crash, sees either the whole old file or the whole new
-// one, never a partly written file. perm is the mode of the new file.
+// AtomicWriteFile replaces the file at path with whatever write produces,
+// so that a reader, or a crash at any point, sees either the whole old file
+// or the whole new one, never a partly written file. perm is the mode of the
+// new file. GitBack writes every piece of state this way (inventories,
+// mirrors.json, fsck.json, the token).
+//
+// It works in four steps:
+//
+//  1. Create a temporary file in the same directory as path.
+//  2. Call write to fill it, then flush it to disk.
+//  3. Rename it over path. A rename replaces the destination in one step.
+//  4. Flush the directory so the rename itself survives a power cut.
+//
+// If write or any step fails, the temporary file is removed and the old file
+// is untouched. An error from write is returned unchanged in meaning, wrapped
+// with the path.
 func AtomicWriteFile(
 	path string,
 	perm os.FileMode,

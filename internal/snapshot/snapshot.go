@@ -19,7 +19,9 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// Engine creates snapshots. Create is its one operation.
+// Engine creates snapshots. It holds the configuration, the paths and the
+// logger it needs; Create is its one operation, and now is replaced in tests
+// to control the timestamp.
 type Engine struct {
 	cfg    *config.Config
 	paths  store.Paths
@@ -44,12 +46,26 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 	}
 }
 
-// Create writes one verified snapshot of the mirrors: verify the mirrors,
-// write the archive, test it, checksum it, then apply retention.
+// Create writes one snapshot of the mirrors into the snapshot directory as
+// <time>.tar.zst, with a <time>.tar.zst.sha256 file beside it. It runs these
+// steps, and stops at the first that fails:
 //
-// Mirrors whose last sync failed stop the snapshot unless force is set. A
-// forced snapshot is made and returns a *domain.PartialError, so the caller
-// can report it without treating it as a failure.
+//  1. Check that tar and zstd are installed.
+//  2. Check that the last sync left no failed mirror (verifyMirrors).
+//  3. Choose the file name from the current time, and refuse if it exists.
+//  4. Stream tar into zstd to write the archive (writeArchive).
+//  5. Test the archive with `zstd -t`.
+//  6. Write the checksum file.
+//  7. Apply retention (not for partial snapshots).
+//
+// If some mirrors failed their last sync, step 2 stops the run unless force
+// is set. A forced snapshot is named <time>.partial.tar.zst, is still tested
+// and checksummed, and makes Create return a *domain.PartialError after it
+// succeeds, so the caller can report it without calling it a failure.
+//
+// A full disk shows up as a failure of tar or zstd and is reported as such.
+// On any failure the half-written archive and checksum are removed. Create
+// holds no lock of its own; the caller holds the run lock.
 func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	start := time.Now()
@@ -258,9 +274,15 @@ func (e *Engine) verifyDependencies() error {
 	return nil
 }
 
-// verifyMirrors reads the result of the last sync (mirrors.json) and fails,
-// with an *unhealthyMirrors, if any mirror failed. It does not look at the
-// mirrors themselves: sync is what checks them.
+// verifyMirrors decides whether the mirrors are fit to snapshot. It reads the
+// result of the last sync from mirrors.json and returns an *unhealthyMirrors
+// error, listing the failed repositories and gists and what to run next, if
+// any mirror failed. It does not inspect the mirrors on disk; sync is what
+// checks them, and mirrors.json is its record.
+//
+// A missing mirrors.json means no sync has run, and gets its own message.
+// A mirror that was only interrupted does not count as failed, because its
+// previous copy is intact (see failedKeys).
 func (e *Engine) verifyMirrors() error {
 
 	e.logger.Emit(logging.Events.Snapshot.VerificationStarted)
@@ -502,10 +524,11 @@ func fileSize(path string) int64 {
 	return info.Size()
 }
 
-// sha256 writes a checksum file for input and returns the digest as hex. The
-// line (digest, two spaces, file name) is the format `sha256sum -c` reads,
-// and holds the bare file name so the check works from the snapshot
-// directory.
+// sha256 hashes the file input, writes the digest to the file output in the
+// format `sha256sum -c` reads, and returns the digest as hex. The line is
+// the digest, two spaces, then the bare file name of input, so the check
+// works when run from the snapshot directory. The checksum file is
+// owner-only (0600), like the archive.
 func (e *Engine) sha256(input string, output string) (string, error) {
 
 	file, err := os.Open(input)

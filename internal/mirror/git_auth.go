@@ -184,8 +184,9 @@ func isInheritedGitVar(kv string) bool {
 // reach. None can receive the token.
 var gitSafetyArgs = []string{"-c", "credential.helper="}
 
-// filterEnv returns env without the entries for keys. It reuses env's
-// storage, so the caller must not use env afterwards.
+// filterEnv returns env without the entries for keys, comparing the part
+// before "=" exactly, as os.Environ lays entries out. It filters in place
+// and reuses env's storage, so the caller must use only the result.
 func filterEnv(env []string, keys ...string) []string {
 
 	filtered := env[:0]

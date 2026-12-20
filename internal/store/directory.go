@@ -12,9 +12,13 @@ const (
 	DefaultDirectoryMode os.FileMode = 0700
 )
 
-// CreateDirectory makes sure path is a directory, creating it (and any
-// missing parents) with DefaultDirectoryMode. created reports whether it
-// had to make it. Every error names the path.
+// CreateDirectory makes sure path is a directory, creating it and any
+// missing parents with DefaultDirectoryMode, and reports whether it had to
+// create it. It is safe to call when the directory already exists.
+//
+// It fails if path exists but is a file, and with a clearer message when the
+// cause is a permission problem. Every error names the path. Callers use
+// `created` to log the first run differently from later ones.
 func CreateDirectory(path string) (created bool, err error) {
 
 	info, err := os.Stat(path)

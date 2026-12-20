@@ -76,9 +76,15 @@ func Resolve(flagHome string) (Paths, error) {
 	return NewWithHome(home, def)
 }
 
-// NewWithHome builds the flat layout under dir. It refuses a dir that
-// overlaps the default directories, so a home and the default instance can
-// never share state.
+// NewWithHome builds the layout for a custom home: config, data, state and
+// logs all live under dir, instead of being spread over the XDG directories.
+// It is used for --home and GITBACK_HOME, for example to keep several
+// independent installations or to put everything on one volume.
+//
+// dir is made absolute first. NewWithHome refuses a dir that equals, contains
+// or lies inside any of the default directories in def, because two
+// installations sharing a directory would share a lock, a token and
+// mirrors.json without knowing it.
 func NewWithHome(dir string, def Paths) (Paths, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {

@@ -78,9 +78,15 @@ func planRetention(names []string, keep int) []string {
 	return toDelete
 }
 
-// ApplyRetention deletes the snapshots planRetention marks, and their
-// checksum files. It does nothing when keep_last is 0 or less. A snapshot it
-// cannot delete is logged and skipped; the others are still processed.
+// ApplyRetention deletes old snapshots so that only snapshot.keep_last
+// complete ones remain. It lists the snapshot directory, asks planRetention
+// which files go, and removes each archive together with its .sha256 file.
+// Create calls it after a complete snapshot has been written and tested.
+//
+// It does nothing when keep_last is 0 or less, which is the "keep
+// everything" setting. A snapshot that cannot be deleted is logged and
+// skipped, and the rest are still processed; the error returned is for
+// failing to read the directory at all.
 func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 
 	snapshotDir := cfg.Snapshot.OutputDirectory
