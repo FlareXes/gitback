@@ -206,6 +206,17 @@ jq 'select(.level=="ERROR" or .level=="CRITICAL")' ~/.local/state/gitback/gitbac
 > [!CAUTION]
 > Logs contain repository names, hostnames and usernames. Remove them before sharing a log with anyone, including AI tools.
 
+## FAQ
+
+**Why aren't my backups encrypted?**
+GitBack's job is to keep a copy of your GitHub account if you lose access to it. Encrypting the snapshots alone protects little while the mirrors beside them are plain, and encrypting the mirrors would be a redesign. Encryption matters where data leaves the machine, so use an encrypted disk locally and encrypt before anything goes offsite. [The full reasoning](https://github.com/FlareXes/gitback/wiki/Why-GitBack-does-not-encrypt-your-backups).
+
+**How do I get an offsite copy?**
+Point your cloud provider's sync client, or a tool like `rclone`, at the snapshot directory. GitBack writes the files and exits; it does not upload them, because that would add queue state and a write credential to a tool that runs once and stops. [Why, and how to wire it up](https://github.com/FlareXes/gitback/wiki/Why-GitBack-has-no-native-cloud-upload).
+
+**Can GitBack run a command or send a notification when it finishes?**
+Not today. Wrap `gitback run` in a script and act on its exit status. Hooks are something we are thinking about, but nothing is decided. [Where that stands](https://github.com/FlareXes/gitback/wiki/Why-GitBack-has-no-hooks-or-plugins-yet).
+
 ## Principles
  
 - **Simplicity.** The smallest design that fully solves the problem.
