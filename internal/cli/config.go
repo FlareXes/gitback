@@ -7,6 +7,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// configCmd is the `gitback config` group. It only holds subcommands and
+// does nothing by itself. `example` is the one so far.
 var configCmd = &cobra.Command{
 	Use:   "config",
 	Short: "Inspect gitback configuration",

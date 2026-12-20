@@ -57,6 +57,11 @@ const (
 	levelBad
 )
 
+// rail draws one command's output. A workflow creates it, prints the header,
+// feeds it events through Handle, and ends with Verdict; the reports (health,
+// doctor) use Section, Row and Text instead of events. All printing goes
+// through its methods, and mu keeps lines from interleaving because the sync
+// workers report from several goroutines.
 type rail struct {
 	mu  sync.Mutex
 	out io.Writer
@@ -75,14 +80,21 @@ type rail struct {
 	startedAt time.Time
 	headed    bool // the header has been printed
 	closed    bool // the closing line has been printed
-	stageOpen bool
+	stageOpen bool // a stage or section block is open and needs closing
 	stageAt   time.Time
 	live      bool // a transient line is on screen and must be erased
 }
 
-// newRail makes a rail that writes to stdout and looks at the environment
-// to decide how much to draw: colour only on a terminal and never when
-// NO_COLOR is set, the box-drawing characters only in a UTF-8 locale.
+// newRail makes a rail for command that writes to stdout. It looks at the
+// environment to decide how much to draw, so the same command is readable
+// on a terminal, in a log file and under cron:
+//
+//   - tty (live "working" lines) only when stdout is a terminal that is not
+//     TERM=dumb.
+//   - colour only on such a terminal, and never when NO_COLOR is set.
+//   - the box-drawing characters only in a UTF-8 locale; otherwise ASCII.
+//
+// verbose is the --verbose flag: it adds the lines for unchanged mirrors.
 func newRail(command string, verbose bool) *rail {
 
 	tty := term.IsTerminal(int(os.Stdout.Fd()))
@@ -99,7 +111,9 @@ func newRail(command string, verbose bool) *rail {
 	}
 }
 
-// utf8Locale reports whether the locale says the terminal speaks UTF-8.
+// utf8Locale reports whether the locale says the terminal speaks UTF-8. It
+// reads LC_ALL, then LC_CTYPE, then LANG, and the first one that is set
+// decides, as the C library does.
 func utf8Locale() bool {
 	for _, name := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
 		if v := os.Getenv(name); v != "" {
@@ -110,6 +124,8 @@ func utf8Locale() bool {
 	return false
 }
 
+// glyphs returns the characters to draw with: box drawing in a UTF-8 locale,
+// plain ASCII otherwise.
 func (r *rail) glyphs() glyphs {
 	if r.unicode {
 		return unicodeGlyphs
@@ -119,6 +135,9 @@ func (r *rail) glyphs() glyphs {
 
 // ---- styling ----------------------------------------------------------------
 
+// paint wraps s in the ANSI escape for code and resets afterwards. It
+// returns s unchanged when colour is off or s is empty, so callers can style
+// unconditionally.
 func (r *rail) paint(code, s string) string {
 	if !r.color || s == "" {
 		return s
@@ -129,6 +148,8 @@ func (r *rail) paint(code, s string) string {
 func (r *rail) dim(s string) string  { return r.paint("2", s) }
 func (r *rail) bold(s string) string { return r.paint("1", s) }
 
+// status styles s for a level: bold green, yellow or red. A plain level
+// leaves it as it is.
 func (r *rail) status(l level, s string) string {
 	switch l {
 	case levelOK:
@@ -168,8 +189,10 @@ func (r *rail) gap() {
 	r.printLine(r.dim(r.glyphs().line))
 }
 
-// split puts left and right on one line, right ending at railWidth. plain
-// strings give the width; styled ones are what is printed.
+// split joins left and right into one line with the right part ending at
+// railWidth. Colour codes take no width on screen, so the widths are
+// measured on the plain strings and the styled ones are what is printed.
+// If the two do not fit, at least two spaces separate them.
 func split(plainLeft, styledLeft, plainRight, styledRight string) string {
 	gap := railWidth - utf8.RuneCountInString(plainLeft) - utf8.RuneCountInString(plainRight)
 	if gap < 2 {
@@ -180,8 +203,9 @@ func split(plainLeft, styledLeft, plainRight, styledRight string) string {
 
 // ---- header and closing line ---------------------------------------------------
 
-// Header prints the first line. It is not printed for output that is not a
-// report (--json), which never calls it.
+// Header prints the first line (version, command and start time) and starts
+// the clock that Close reports. Commands that print data instead of a report
+// (health --json) never call it.
 func (r *rail) Header() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -196,9 +220,14 @@ func (r *rail) Header() {
 	r.gap()
 }
 
-// Verdict closes the report for a workflow that ended with err (nil for
-// success). okText is the closing words for success. It returns err, marked
-// as already reported, so the caller can pass it on unchanged.
+// Verdict prints the closing line for a command that ended with err (nil for
+// success) and returns err, marked as already shown, so the caller can pass
+// it on to main unchanged. The kind of error picks the word and colour:
+//
+//   - nil: OK, with okText as the sentence.
+//   - a *domain.PartialError: PARTIAL, naming how many mirrors failed.
+//   - a cancellation: INTERRUPTED.
+//   - anything else: FAILED, with the error's text.
 func (r *rail) Verdict(err error, okText string) error {
 
 	var partial *domain.PartialError
@@ -234,8 +263,11 @@ func markReported(err error) error {
 	return &reportedError{err: err}
 }
 
-// Close prints the closing line: a status word, a sentence, and how long it
-// took with the exit status. Text beyond its first line is printed below.
+// Close prints the closing line: a status word, a sentence, and on the right
+// how long the command took and the exit status that err will produce. Only
+// the first line of text goes on that line; any further lines are printed
+// below it, dimmed. It also ends a stage that never finished, and it prints
+// nothing if it has already run.
 func (r *rail) Close(l level, label, text string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -275,7 +307,8 @@ func (r *rail) Close(l level, label, text string, err error) {
 	}
 }
 
-// formatElapsed writes a duration for a person: 0.4s, 52s, 3m 04s.
+// formatElapsed writes a duration for a person: 0.4s, 52s, 3m 04s. Under ten
+// seconds it keeps one decimal place.
 func formatElapsed(d time.Duration) string {
 
 	// Whole seconds from ten seconds up, rounded, so 57.8s reads 58s and not 57s.
@@ -295,8 +328,15 @@ func formatElapsed(d time.Duration) string {
 
 // ---- stages, from events ---------------------------------------------------------
 
-// Handle is the domain.Progress of a workflow. It may be called from several
+// Handle is the domain.Progress of a workflow: the engines call it with an
+// event and it draws the matching line. Events arrive from several
 // goroutines at once (the sync workers), so it takes the lock.
+//
+// A mirror that changed always gets a line, a failed one gets its name with a
+// short cause, git's message and a fix when one is known (see mirrorFailed),
+// and an unchanged one is shown only with --verbose.
+// Warnings that arrive outside a stage (while the installation opens or the
+// log closes) are printed bare.
 func (r *rail) Handle(e domain.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -338,12 +378,16 @@ func (r *rail) Handle(e domain.Event) {
 	}
 }
 
+// openStage starts a stage's block with its name and remembers when it began,
+// for the time finishStage prints.
 func (r *rail) openStage(stage domain.Stage) {
 	r.stageOpen = true
 	r.stageAt = r.now()
 	r.printLine(r.dim(r.glyphs().branch) + " " + r.bold(string(stage)))
 }
 
+// finishStage prints a stage's result line, with the stage's elapsed time on
+// the right, and ends the block with an empty rail line.
 func (r *rail) finishStage(result string) {
 
 	elapsed := formatElapsed(r.now().Sub(r.stageAt))
@@ -386,6 +430,8 @@ func (r *rail) working(e domain.Event) {
 	r.live = true
 }
 
+// changeMark is the symbol in front of a changed mirror: + for a new clone,
+// ~ for an update, and ! for anything else, such as a recovery.
 func (r *rail) changeMark(change string) string {
 	switch change {
 	case domain.ChangeCloned:
@@ -396,8 +442,10 @@ func (r *rail) changeMark(change string) string {
 	return r.status(levelWarn, "!")
 }
 
+// mirrorFailed prints a failed mirror: a line naming it and what went wrong,
+// then git's own message, then what to do, when the cause has advice (see
+// causeAdvice). An unrecognised cause shows only the raw message.
 func (r *rail) mirrorFailed(e domain.Event) {
-
 	a := adviceFor(e.Cause)
 
 	what := a.what
@@ -427,7 +475,8 @@ func firstLine(s string, max int) string {
 // ---- sections, for reports --------------------------------------------------------
 
 // Section starts a titled block in a report (health, doctor), with a status
-// word on the right. An empty status prints none.
+// word on the right, coloured by l. An empty status prints none. Rows and
+// text follow it, and EndSection closes it.
 func (r *rail) Section(title string, l level, status string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -445,7 +494,8 @@ func (r *rail) Section(title string, l level, status string) {
 	r.printLine(split(left, styledLeft, status, r.status(l, status)))
 }
 
-// Row prints a label and a value inside a section.
+// Row prints a label and a value inside a section. The label is padded to 16
+// columns so the values of consecutive rows line up.
 func (r *rail) Row(label, value string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -453,7 +503,8 @@ func (r *rail) Row(label, value string) {
 	r.body(fmt.Sprintf("%-16s", label) + " " + value)
 }
 
-// Text prints a plain line inside a section.
+// Text prints one unlabelled line inside a section, for lists and notes that
+// have no label to pair with a value.
 func (r *rail) Text(s string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -470,19 +521,24 @@ func (r *rail) EndSection() {
 	r.stageOpen = false
 }
 
-// Mark is a coloured status word to put inside a row.
+// Mark returns s styled for level l, to put inside a row or a line of text.
+// The reports use it because only the rail knows whether colour is on.
 func (r *rail) Mark(l level, s string) string {
 	return r.status(l, s)
 }
 
-// Dim is text to put inside a row that should recede.
+// Dim returns s dimmed, for text inside a row that should recede, such as a
+// label. Like Mark it is a no-op when colour is off.
 func (r *rail) Dim(s string) string {
 	return r.dim(s)
 }
 
 // ---- errors that have been shown -----------------------------------------------------
 
-// reportedError is an error the rail has already printed in its closing line.
+// reportedError wraps an error the rail has already printed in its closing
+// line. Execute's caller checks for it (ShouldPrintError) to avoid showing
+// the same error twice. It unwraps to the original, so ExitCode still
+// recognises a partial result inside it.
 type reportedError struct{ err error }
 
 func (e *reportedError) Error() string { return e.err.Error() }
@@ -492,10 +548,12 @@ func (e *reportedError) Unwrap() error { return e.err }
 var stdoutIsTerminal = func() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
 
 // ShouldPrintError reports whether main should also write err to standard
-// error. When the rail already showed it on a terminal, printing it again
-// would only repeat it. When stdout is a file or a pipe (cron, a log, a
-// redirect to /dev/null) the error must still reach stderr, which is where
-// those setups look for it.
+// error.
+//
+// An error the rail already showed needs no second copy on a terminal. But
+// when stdout is a file or a pipe (cron, a log, a redirect to /dev/null) the
+// person never sees the rail, and stderr is where those setups look, so the
+// error is printed there. An error the rail did not show is always printed.
 func ShouldPrintError(err error) bool {
 	var reported *reportedError
 	if errors.As(err, &reported) {

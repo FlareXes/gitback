@@ -8,6 +8,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// doctorCmd is `gitback doctor`: it checks that this machine and this
+// installation can run GitBack, and lists each check with its fix when it
+// fails. It works before `gitback init` and with a broken config, because
+// that is when it is needed. A failed check makes the exit status 1.
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
 	Short: "Validate gitback environment",

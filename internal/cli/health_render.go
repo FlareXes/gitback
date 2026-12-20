@@ -18,7 +18,19 @@ import (
 // orphaned at once; the full list is always available via --json.
 const maxListedOrphans = 10
 
-// printHealthReport draws the report and its closing line.
+// printHealthReport draws the whole human report for `gitback health`: the
+// Freshness, Mirrors, Snapshots and Storage sections, an Attention section
+// when there is something to act on, and the closing line. The closing
+// line's word follows report.Status:
+//
+//   - healthy: OK.
+//   - critical: CRITICAL.
+//   - anything else: WARNING.
+//
+// For the last two the issue count is the number of warnings, and the exit
+// status shown is the one the process will end with (see healthExit). The
+// caller owns the header; this function only prints from the first section
+// on.
 func printHealthReport(r *rail, report *health.HealthReport) {
 
 	printFreshness(r, report)
@@ -37,12 +49,21 @@ func printHealthReport(r *rail, report *health.HealthReport) {
 	}
 }
 
-// healthExit is the error a non-healthy report turns into, so the closing
-// line shows the exit status the process will end with.
+// healthExit is the error a report that is not healthy turns into. It is a
+// *domain.PartialError so the command exits 2, the same code a partial sync
+// uses: scripts can treat "ran but needs attention" the same way for both.
+// Passing it to Close is also what makes the closing line show "exit 2".
+// A healthy report passes nil instead and exits 0.
 func healthExit(report *health.HealthReport) error {
 	return &domain.PartialError{Summary: "health status is " + report.Status}
 }
 
+// printFreshness draws the Freshness section: when the last sync and the last
+// complete snapshot happened, the limit each is held to
+// (health.max_sync_age_hours and health.max_snapshot_age_hours) and whether
+// it passed. The section is "stale" if either is, and a stale value
+// is what pushes the report to a warning. Limits of 0 mean "no limit", and
+// are shown that way.
 func printFreshness(r *rail, report *health.HealthReport) {
 
 	stale := report.Sync.Stale || report.Snapshots.Stale
@@ -59,14 +80,20 @@ func printFreshness(r *rail, report *health.HealthReport) {
 	r.EndSection()
 }
 
-// age is how long ago something happened, or why that is not known.
+// age is how long ago something happened, or why that is not known. text is
+// always ready to print; known tells freshnessValue whether it is a real age,
+// because only then can the row say "ok" (a limit cannot be judged against
+// "never recorded").
 type age struct {
 	text  string
 	known bool
 }
 
-// syncAge and snapshotAge describe how long ago something happened, from the
-// ages the health report already worked out.
+// syncAge describes how long ago the last sync completed, from the age the
+// health report already worked out; it does no clock arithmetic of its own.
+// With no completion time on record it says "never recorded", and with a
+// recorded time that does not parse as a timestamp it says "unreadable".
+// Neither case is a known age.
 func syncAge(report *health.HealthReport) age {
 
 	switch {
@@ -79,6 +106,13 @@ func syncAge(report *health.HealthReport) age {
 	return age{text: ago(time.Duration(*report.Sync.AgeSeconds) * time.Second), known: true}
 }
 
+// snapshotAge describes how long ago the latest complete snapshot was made,
+// the same way syncAge does for syncs. The cases, in order: no snapshots at
+// all ("none yet"); snapshots exist but none is complete ("only partial
+// ones"); a complete one whose file name carries no readable time stamp (a
+// *.tar.zst put there by hand), where the file name is shown instead;
+// otherwise the age. Partial snapshots are never counted, because only a
+// finished one can be restored.
 func snapshotAge(report *health.HealthReport) age {
 
 	switch {
@@ -93,8 +127,11 @@ func snapshotAge(report *health.HealthReport) age {
 	return age{text: ago(time.Duration(*report.Snapshots.AgeSeconds) * time.Second), known: true}
 }
 
-// freshnessValue is the value column of a freshness row: the age, the limit
-// it is held to, and whether it passed.
+// freshnessValue builds the value column of one freshness row, laid out as
+// three aligned parts: the age text, the limit ("limit 24h" or "no limit"),
+// and a state mark. The mark is "stale" when the report said so, "ok" when
+// there is a limit and the age is a real one that met it, and empty
+// otherwise, so a row without a limit is never marked as passing.
 func freshnessValue(r *rail, a age, limitHours int, stale bool) string {
 
 	limit := "no limit"
@@ -113,8 +150,11 @@ func freshnessValue(r *rail, a age, limitHours int, stale bool) string {
 	return fmt.Sprintf("%-16s %s  %s", a.text, r.Dim(fmt.Sprintf("%-10s", limit)), state)
 }
 
-// ago writes an age the way a person would say it: "2h 14m ago",
-// "3d 2h ago".
+// ago writes a duration the way a person would say it, keeping two units so
+// the number stays meaningful at each scale: "just now" under a minute,
+// "12m ago", "2h 14m ago" up to 48 hours, then "3d 2h ago". A negative
+// duration (a recorded time in the future, after the clock moved back) is
+// treated as zero, so it reads "just now" instead of a negative age.
 func ago(d time.Duration) string {
 
 	if d < 0 {
@@ -133,6 +173,12 @@ func ago(d time.Duration) string {
 	}
 }
 
+// printMirrors draws the Mirrors section: one row per kind with its healthy,
+// failed and (when there are any) interrupted counts, a Quarantine row when
+// anything is quarantined, and the orphan lists. The section turns to
+// "attention" when any mirror has failed or sits in quarantine. The Gists row
+// is left out when the account has no gists, so a repositories-only setup
+// does not show an empty line.
 func printMirrors(r *rail, report *health.HealthReport) {
 
 	failed := report.Repositories.Failed + report.Gists.Failed
@@ -164,6 +210,10 @@ func printMirrors(r *rail, report *health.HealthReport) {
 	r.EndSection()
 }
 
+// kindSummary is the text of a Repositories or Gists row, such as
+// "41 healthy · 2 failed". Interrupted mirrors are mentioned only when there
+// are some, because for most runs the count is zero and the word would be
+// noise.
 func kindSummary(k health.KindHealth) string {
 
 	s := fmt.Sprintf("%d healthy · %d failed", k.Healthy, k.Failed)
@@ -201,6 +251,10 @@ func printOrphans(r *rail, why string, list health.OrphanList) {
 	}
 }
 
+// printSnapshots draws the Snapshots section: how many are kept, their
+// combined size, and the name of the latest one, or "none yet". It is always
+// "ok" on its own: a missing or old snapshot is judged in Freshness, which
+// knows the configured limit.
 func printSnapshots(r *rail, report *health.HealthReport) {
 
 	r.Section("Snapshots", levelOK, "ok")
@@ -215,6 +269,12 @@ func printSnapshots(r *rail, report *health.HealthReport) {
 	r.EndSection()
 }
 
+// printStorage draws the Storage section: for each filesystem the report
+// checked, its path and how much space is free in bytes and percent. The
+// mirror and snapshot directories are listed separately only when they are
+// on different filesystems, because the report counts each filesystem once.
+// The section is "low", drawn in the bad colour, if any disk is under
+// health.minimum_free_disk_percent.
 func printStorage(r *rail, report *health.HealthReport) {
 
 	low := false

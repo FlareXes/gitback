@@ -8,27 +8,20 @@ import (
 	"syscall"
 )
 
-// runCancelable runs fn with a context that is canceled on SIGINT
-// (Ctrl+C) or SIGTERM.
+// runCancelable runs fn with a context that is cancelled by SIGINT (Ctrl+C)
+// or SIGTERM (what systemd sends on a stop), and returns fn's error.
 //
-// Every execute* function in this package already threads its ctx
-// parameter down into exec.CommandContext for git/tar/zstd subprocesses,
-// so once fn receives a context that is actually wired to the OS
-// signal, an in-flight subprocess is killed automatically the moment a
-// signal arrives — no further plumbing is needed downstream. Before
-// this, every call site passed context.Background(), which can never be
-// canceled, so that existing ctx plumbing had nothing to respond to.
+// The context is passed down through the engines to exec.CommandContext, so
+// a cancellation kills any git, tar or zstd process that is running at that
+// moment. fn then returns normally with a cancellation error, which lets
+// the code above it clean up in order: partial snapshot files are removed,
+// state is saved and the run lock is released, instead of the process being
+// killed halfway.
 //
-// fn still returns normally afterward (with a context.Canceled-derived
-// error surfaced from whichever subprocess was interrupted), so callers
-// such as withLock's deferred unlock still run cleanly — the lock is
-// released deliberately rather than only by the kernel reclaiming the
-// fd when the process exits.
-//
-// That clean-up is usually instant, but git can take a few seconds to die.
-// So the first signal only asks for it; a second one quits at once. This
-// works by handing the signals back to the system after the first: from
-// then on Ctrl+C ends the process the way it ends any program.
+// That clean-up is usually instant, but git can take a few seconds to
+// exit. So only the first signal asks for it; after printing a message,
+// runCancelable hands the signals back to the system, so a second Ctrl+C ends
+// the process at once, as it would any other program.
 func runCancelable(fn func(ctx context.Context) error) error {
 
 	ctx, stop := signal.NotifyContext(
@@ -38,17 +31,17 @@ func runCancelable(fn func(ctx context.Context) error) error {
 	)
 	defer stop()
 
-	// done lets the goroutine below distinguish "a signal arrived" from
-	// "fn finished on its own" so the shutdown message is only printed
-	// when a signal actually interrupted something — not on every
-	// ordinary, successful exit.
+	// done tells the goroutine below that fn finished on its own, so the
+	// shutdown message is printed only when a signal interrupted something
+	// and not after every ordinary exit.
 	done := make(chan struct{})
 
 	go func() {
 		select {
 		case <-ctx.Done():
-			// Before the message, so anyone who sees it can already
-			// force-quit.
+			// stop() restores the default signal handling. It comes before the
+			// message so that, by the time anyone reads "press Ctrl+C again",
+			// doing so already works.
 			stop()
 			fmt.Fprintln(
 				os.Stderr,

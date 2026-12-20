@@ -7,8 +7,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// snapshotForce is the --force flag of `gitback snapshot`.
 var snapshotForce bool
 
+// snapshotCmd is `gitback snapshot`: it archives the mirrors that the last
+// sync produced into a verified, checksummed file. It refuses if that sync
+// left failed mirrors, unless --force asks for a partial snapshot.
 var snapshotCmd = &cobra.Command{
 	Use:   "snapshot",
 	Short: "Create mirror snapshot",
