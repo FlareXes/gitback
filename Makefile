@@ -52,9 +52,10 @@ vet:
 	go vet ./...
 
 # Known vulnerabilities in the standard library and in our dependencies.
+# govulncheck is a tool dependency in go.mod, so the version is pinned there.
 # Needs network access to the Go vulnerability database.
 vuln:
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	go tool govulncheck ./...
 
 check: fmt-check vet test vuln
 
