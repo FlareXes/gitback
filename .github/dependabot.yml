@@ -1,14 +1,47 @@
 # Keeps the things a release is built from up to date, so a fix for a
 # vulnerable dependency or workflow action arrives as a reviewable pull request.
+#
+# Three settings shape how updates arrive:
+#
+#   cooldown  Wait 7 days after a new release before proposing it. Hijacked or
+#             broken releases are usually pulled within hours, so by the time
+#             one reaches us it has already been caught. Security updates
+#             ignore the cooldown and still arrive at once.
+#   groups    Minor and patch updates are collected into one pull request per
+#             week instead of one each. Major updates stay separate, because
+#             they can break things and deserve their own look.
+#   commit-message  A short prefix, so the history reads "deps: ..." and
+#             "ci: ...".
+#
+# Dependabot security updates (the fix for a known vulnerability) are a
+# separate switch in the repository settings and are not configured here.
 version: 2
 
 updates:
+  # Go modules, including tool dependencies such as govulncheck.
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
 
+  # Actions used by the workflows in .github/workflows.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: ci
