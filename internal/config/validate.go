@@ -8,6 +8,19 @@ import (
 	"strings"
 )
 
+// Validate checks every setting and returns one error that lists every
+// problem it found, so a person fixes the file in one pass and not one error
+// at a time. It returns nil when the configuration is usable.
+//
+// It judges values only. It does not look at the disk: whether a directory
+// exists or can be written is checked later, when GitBack opens the
+// installation. The checks are:
+//   - the two directories are absolute, not the filesystem root, and do not
+//     overlap (directoryIssue, relationIssue);
+//   - counts that must be positive or may not be negative, with 0 meaning
+//     "off" or "no limit" where the message says so;
+//   - the free-disk percent is at most 100;
+//   - the affiliation list is non-empty, known and has no repeats.
 func (c *Config) Validate() error {
 
 	var issues []string
@@ -186,8 +199,10 @@ func strictlyInside(child, parent string) bool {
 		!strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// affiliationIssues checks github.affiliation. An empty list would make
-// discovery list nothing, so it is refused rather than read as "default".
+// affiliationIssues checks github.affiliation and returns a message for each
+// problem: an empty list, a value GitHub does not accept, or a value given
+// twice. An empty list would make discovery list nothing, so it is refused
+// and not read as "use the default".
 func (c *Config) affiliationIssues() []string {
 
 	if len(c.GitHub.Affiliation) == 0 {

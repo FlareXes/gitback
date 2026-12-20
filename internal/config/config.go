@@ -11,6 +11,12 @@ import (
 	"github.com/spf13/viper"
 )
 
+// Config is every setting a person can change, one struct per [table] in
+// config.toml. The mapstructure tags are the key names in the file, and the
+// names in docs and error messages (such as sync.workers) are the table and
+// the key. A new setting needs its field here, a default in Default, a check
+// in Validate and an entry in the template and the example. The tests keep
+// the template and the example in step with this struct and with Default.
 type Config struct {
 	GitHub   GitHubConfig
 	Storage  StorageConfig
@@ -20,7 +26,11 @@ type Config struct {
 	Logging  LoggingConfig
 }
 
+// GitHubConfig is the [github] table: what discovery asks GitHub for.
 type GitHubConfig struct {
+	// BackupGists adds the token user's gists to what is discovered and
+	// synced. Turning it off later does not delete gist mirrors already on
+	// disk; they are left as they are and health points them out.
 	BackupGists bool `mapstructure:"backup_gists"`
 
 	// Affiliation says which repositories discovery lists: the ones the
@@ -34,11 +44,18 @@ type GitHubConfig struct {
 // ValidAffiliations are the values GitHub accepts for `affiliation`.
 var ValidAffiliations = []string{"owner", "collaborator", "organization_member"}
 
+// StorageConfig is the [storage] table.
 type StorageConfig struct {
+	// MirrorRoot is the directory that holds the mirrors. Changing it does not
+	// move existing mirrors. See Mirrors for what GitBack puts under it.
 	MirrorRoot string `mapstructure:"mirror_root"`
 }
 
+// SnapshotConfig is the [snapshot] table.
 type SnapshotConfig struct {
+	// OutputDirectory is where snapshot archives are written. It must not be
+	// the mirror root or inside it, or the other way round (see relationIssue),
+	// because retention deletes files here.
 	OutputDirectory string `mapstructure:"output_directory"`
 
 	// KeepLast is how many of the newest snapshots survive; older ones are
@@ -46,7 +63,11 @@ type SnapshotConfig struct {
 	KeepLast int `mapstructure:"keep_last"`
 }
 
+// SyncConfig is the [sync] table: how mirrors are fetched.
 type SyncConfig struct {
+	// Workers is how many mirrors are cloned or updated at once, and
+	// RetryAttempts how many times one failed git operation is tried in all.
+	// Both are at least 1.
 	Workers       int `mapstructure:"workers"`
 	RetryAttempts int `mapstructure:"retry_attempts"`
 
@@ -70,7 +91,13 @@ type SyncConfig struct {
 	Prune bool `mapstructure:"prune"`
 }
 
+// HealthConfig is the [health] table: the limits `gitback health` judges
+// against.
 type HealthConfig struct {
+	// MinimumFreeDiskPercent is the least free space, as a percent of the
+	// filesystem, that health accepts on a disk GitBack writes to. Under it
+	// the report is critical. The free percentage is rounded down before
+	// the comparison. 0 never triggers.
 	MinimumFreeDiskPercent uint8 `mapstructure:"minimum_free_disk_percent"`
 
 	// MaxSyncAgeHours is how long ago the last sync may have finished before
@@ -83,6 +110,8 @@ type HealthConfig struct {
 	MaxSnapshotAgeHours int `mapstructure:"max_snapshot_age_hours"`
 }
 
+// LoggingConfig is the [logging] table: how long log files are kept. Both
+// settings are used when the log opens (see logging.New).
 type LoggingConfig struct {
 	// DeleteAfterDays deletes log files older than this many days. 0 keeps
 	// every log file forever.
@@ -93,15 +122,24 @@ type LoggingConfig struct {
 	KeepNewestFiles int `mapstructure:"keep_newest_files"`
 }
 
-// Mirrors is the mirror tree under the user-configured MirrorRoot. The
-// per-kind and quarantine directories are fixed GitBack conventions derived
-// from it, not separate settings; store.MirrorTree defines them.
+// Mirrors returns the mirror tree under the configured MirrorRoot. The
+// directories for repositories, gists and quarantine inside it are fixed
+// conventions derived from the root, not separate settings, and
+// store.MirrorTree is where they are defined. Use it, and not string
+// joins on MirrorRoot, so paths are built in one place.
 func (c Config) Mirrors() store.MirrorTree {
 	return store.MirrorTree{Root: c.Storage.MirrorRoot}
 }
 
-// Default returns the default configuration, given a resolved Paths so
-// that default mirror/snapshot paths sit alongside GitBack's other data.
+// Default returns the settings GitBack uses for anything the config file does
+// not set. It takes the resolved Paths because the default mirror and
+// snapshot directories sit under the data directory.
+//
+// It is used in three places: Load starts from it and lets the file override
+// it; `gitback init` writes it into a new file; and the template shows it in
+// each setting's comment. Changing a value here therefore changes what an
+// existing file gets for a setting it omits, but not what a file that already
+// lists the setting says, and the template test checks the comments follow.
 func Default(paths store.Paths) Config {
 	return Config{
 		GitHub: GitHubConfig{BackupGists: true, Affiliation: []string{"owner"}},
@@ -133,7 +171,9 @@ func Default(paths store.Paths) Config {
 	}
 }
 
-// tomlStrings writes list as a TOML array of strings: ["a", "b"].
+// tomlStrings writes list as a TOML array of strings: ["a", "b"]. The
+// template uses it for the affiliation list. Go's %q quoting is the same as
+// TOML's for the plain words these lists hold.
 func tomlStrings(list []string) string {
 	quoted := make([]string, len(list))
 	for i, s := range list {
@@ -142,10 +182,18 @@ func tomlStrings(list []string) string {
 	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
-// Load reads and validates configuration using the given Paths to locate
-// config.toml. It never falls back to defaults — a missing config file is
-// a hard error, since GitBack shouldn't silently run on unconfigured
-// defaults. Run `gitback init` to create one.
+// Load reads config.toml, checks it and returns the settings to run with.
+//
+//  1. A missing file is an error that says to run `gitback init`. There is no
+//     fallback to defaults for a missing file, because an unattended backup
+//     must not run on settings nobody chose.
+//  2. The settings start from Default, and ReadConfig lays the file over
+//     them, so a setting the file leaves out keeps its default. A key the file
+//     has that GitBack does not know is an error.
+//  3. The two directories are cleaned (see cleanPath) and Validate runs.
+//     Every problem it finds is reported in one error.
+//
+// Load only reads: it does not create the directories it names.
 func Load(paths store.Paths) (*Config, error) {
 
 	if _, err := os.Stat(paths.ConfigFile); err != nil {
@@ -164,8 +212,8 @@ func Load(paths store.Paths) (*Config, error) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
-	// Normalise before validating so "/data/mirrors/" and
-	// "/data/./mirrors" are the same path everywhere downstream.
+	// Cleaned before validating so "/data/mirrors/" and "/data/./mirrors" are
+	// the same path in every comparison and every message after this.
 	cfg.Storage.MirrorRoot = cleanPath(cfg.Storage.MirrorRoot)
 	cfg.Snapshot.OutputDirectory = cleanPath(cfg.Snapshot.OutputDirectory)
 
@@ -187,10 +235,14 @@ func cleanPath(path string) string {
 	return filepath.Clean(path)
 }
 
-// ReadConfig fills cfg from the config file and nothing else. The only
-// environment variables GitBack reads are GITBACK_HOME and GITBACK_TOKEN
-// (plus the standard XDG ones for where files live), so a setting never comes
-// from the environment: what is in config.toml is what runs.
+// ReadConfig lays the settings in the config file over cfg. Keys the file
+// does not mention are left as they were in cfg, which is how Load applies
+// defaults. It does not validate; Load does that.
+//
+// Nothing else is read. The only environment variables GitBack uses are
+// GITBACK_HOME and GITBACK_TOKEN, plus the standard XDG ones that say where
+// files live, so no setting can come from the environment: what is in
+// config.toml is what runs.
 func ReadConfig(paths store.Paths, cfg *Config) error {
 	v := viper.New()
 	v.SetConfigFile(paths.ConfigFile)
@@ -199,10 +251,10 @@ func ReadConfig(paths store.Paths, cfg *Config) error {
 		return err
 	}
 
-	// Exact: a key GitBack does not know is an error, not something to skip.
-	// A typo such as `retry_atempts` or `prune = true` under the wrong table
+	// UnmarshalExact makes an unknown key an error and not something to skip.
+	// A typo such as `retry_atempts`, or `prune = true` under the wrong table,
 	// would otherwise leave the default in force while the file reads as if
-	// the setting were on, which for a backup tool fails silently.
+	// the setting were on, and a backup tool must not fail quietly like that.
 	if err := v.UnmarshalExact(cfg); err != nil {
 		return fmt.Errorf(
 			"%s has settings GitBack does not recognise; check spelling and which [table] each setting is under: %w",
@@ -213,16 +265,21 @@ func ReadConfig(paths store.Paths, cfg *Config) error {
 	return nil
 }
 
-// ReadToken reads the GitHub token from GITBACK_TOKEN or the Paths'
-// token file, and logs which source was used.
+// ReadToken returns the GitHub token and logs which source it came from, as
+// "env" or "file" and never the token itself.
 //
-// GITBACK_TOKEN always takes precedence over the token file.
+// GITBACK_TOKEN wins when it is set and not blank, and then the token file is
+// not read at all. Otherwise the token file is used. Whitespace around the
+// value is trimmed in both cases, which covers the newline a text editor adds.
+// A missing or empty file is the "token not configured" error, which names
+// both ways to fix it; a file that exists but cannot be read is a different
+// error that carries the cause.
 //
-// logger may be nil (some callers, like doctor, may not have a
-// working logger yet) — Emit is nil-safe, so this never panics.
+// The token is not part of Config: whoever needs it calls ReadToken, so the
+// file is never parsed into settings. logger may be nil (doctor can run
+// before a log exists), and Emit accepts that.
 func ReadToken(paths store.Paths, logger *logging.Logger) (string, error) {
 
-	// Read token from environment variable.
 	if token := strings.TrimSpace(os.Getenv("GITBACK_TOKEN")); token != "" {
 
 		logger.Emit(
@@ -233,10 +290,10 @@ func ReadToken(paths store.Paths, logger *logging.Logger) (string, error) {
 		return token, nil
 	}
 
-	// If no token in environment, read from token file.
 	data, err := os.ReadFile(paths.TokenFile)
 
-	// Formatted error message.
+	// Built before the read because two different failures return it: no file
+	// and an empty file.
 	errTokenNotConfigured := fmt.Errorf(
 		"github token not configured; either:\n" +
 			"  • set GITBACK_TOKEN\n" +
