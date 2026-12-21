@@ -1,0 +1,10 @@
+version: "2"
+
+linters:
+  default: standard
+  exclusions:
+    presets:
+      # Unchecked Close, Remove and print calls. Where a failed one would lose
+      # data (atomic.go, git_auth.go) the code checks it; the rest are error
+      # paths, read-only files and terminal output.
+      - std-error-handling

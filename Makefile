@@ -6,7 +6,7 @@ RELEASE_DIR := $(BUILD_DIR)/gitback-release
 
 LDFLAGS := -s -w -X github.com/flarexes/gitback/internal/version.Version=$(VERSION)
 
-.PHONY: build run test test-verbose test-cover fmt-check vet vuln check clean release
+.PHONY: build run test test-verbose test-cover fmt-check vet lint vuln check clean release
 
 build:
 	@mkdir -p $(BUILD_DIR)
@@ -51,12 +51,17 @@ fmt-check:
 vet:
 	go vet ./...
 
+# Needs golangci-lint v2 installed; CI pins the version in ci.yml.
+lint:
+	golangci-lint run
+
 # Known vulnerabilities in the standard library and in our dependencies.
+# govulncheck is a tool dependency in go.mod, so the version is pinned there.
 # Needs network access to the Go vulnerability database.
 vuln:
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	go tool govulncheck ./...
 
-check: fmt-check vet test vuln
+check: fmt-check vet lint test vuln
 
 clean:
 	rm -f $(BUILD_DIR)/$(BINARY)

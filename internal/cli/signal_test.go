@@ -50,7 +50,7 @@ func TestRunCancelable_secondInterruptQuitsAtOnce(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill() })
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
 
 	waitFor(t, out, "ready")
 

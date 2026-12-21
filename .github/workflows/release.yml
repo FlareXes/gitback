@@ -1,0 +1,56 @@
+# Runs when a version tag (v0.8.0) is pushed. It leaves a draft release with
+# the binaries attached; write the notes on GitHub and publish it from there.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+
+permissions:
+  contents: read
+
+# Two releases never run at once, and one in progress is never cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the release and upload its files
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+      artifact-metadata: write # record the artifacts in GitHub
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DIST: /tmp/gitback/gitback-release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The newest Go, so the binaries carry every standard-library fix.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      - name: Build
+        run: make release VERSION="${TAG#v}"
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: ${{ env.DIST }}/gitback-linux-*
+
+      # A draft is invisible until published. Publishing by hand, after the
+      # notes are written, is what makes the files immutable.
+      - name: Draft release
+        run: |
+          gh release create "$TAG" --draft --verify-tag \
+            --title "$TAG" --generate-notes
+          gh release upload "$TAG" "$DIST"/*

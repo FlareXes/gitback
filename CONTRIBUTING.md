@@ -15,12 +15,13 @@ what your machine lacks.
 make build        # builds /tmp/gitback/gitback
 make test         # go test -race ./...
 make test-cover   # coverage summary
-make check        # what CI runs: gofmt, go vet, tests, govulncheck
+make check        # what CI runs: gofmt, go vet, golangci-lint, tests, govulncheck
 ```
 
 Before you open a pull request, `make check` should be clean (`make vuln`
 needs network access). They include `internal/architecture`, which enforces the package
-rules.
+rules. `make lint` needs [golangci-lint](https://golangci-lint.run/welcome/install/)
+v2; CI uses the version named in `.github/workflows/ci.yml`.
 
 To try your build without touching your real backups, give it its own home:
 
