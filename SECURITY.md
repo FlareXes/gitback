@@ -76,7 +76,14 @@ leave the details out of it.
 
 ## Supply chain
 
-CI runs `go vet`, the tests with the race detector and `govulncheck`.
-Dependabot proposes updates to Go modules and workflow actions. Release
-builds are made with `-trimpath`, without cgo, and come with a
-`sha256sum`-format checksum file; verify the download against it.
+CI runs `go vet`, `golangci-lint`, the tests with the race detector and
+`govulncheck`. Dependabot proposes updates to Go modules and workflow actions.
+Release binaries are built by GitHub Actions from the tagged commit with
+`-trimpath` and without cgo. Each comes with a signed build attestation and a
+`sha256sum`-format checksum file, and published releases are immutable. Verify
+a download with either:
+
+```bash
+gh attestation verify gitback-linux-amd64 --repo FlareXes/gitback
+sha256sum -c --ignore-missing gitback-<version>-checksums.txt
+```
