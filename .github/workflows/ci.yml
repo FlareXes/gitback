@@ -18,11 +18,23 @@ on:
 permissions:
   contents: read
 
+# One run per branch or pull request at a time. When a pull request gets a new
+# push, the run for the older push is cancelled, since its result no longer
+# matters. Runs on main are never cancelled, so every commit that lands there is
+# tested. The event name is in the group so the weekly scheduled run does not
+# queue behind, or replace, a run triggered by a push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     # The weekly run is only about vulnerabilities; the code has not changed.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    # A normal run takes a couple of minutes. Without a limit a hung job would
+    # run for GitHub's default of six hours.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,6 +51,13 @@ jobs:
 
       - name: Formatting
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      # Downloads every module and compares each with the hash recorded in
+      # go.sum, so a module that changed after it was published is caught.
+      - name: Modules match go.sum
+        run: |
+          go mod download
+          go mod verify
 
       - name: go.mod is tidy
         run: |
@@ -57,6 +76,7 @@ jobs:
   # failing test.
   vulncheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
