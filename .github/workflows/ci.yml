@@ -45,10 +45,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # Some tests run these programs; without them those tests skip.
-      - name: Install zstd
-        run: sudo apt-get update && sudo apt-get install -y zstd
-
       - name: Formatting
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 
@@ -66,6 +62,51 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+  # The tests, on every combination of two machine types and two Go versions:
+  #
+  #   x86-64 and arm64   Both are published as release binaries, so both are
+  #                      tested. arm64 runners are free for public repositories.
+  #   go.mod and stable  The oldest Go the module supports (the version in
+  #                      go.mod) and the newest release. The first proves the
+  #                      promise in the README; the second shows a new Go
+  #                      release that breaks something before a user finds out.
+  #
+  # The format, tidy and vet checks do not depend on either, so they run once,
+  # in `check`. A runner name is spelled out (not ubuntu-latest) so the two
+  # machine types run the same Ubuntu release.
+  test:
+    if: github.event_name != 'schedule'
+    name: test (${{ matrix.runner }}, go ${{ matrix.go }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      # Let every combination finish, so a failure on one shows whether the
+      # others pass too.
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        go: [min, stable]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The Go version comes from go.mod, so CI and developers use one source.
+      - uses: actions/setup-go@v7
+        if: matrix.go == 'min'
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-go@v7
+        if: matrix.go == 'stable'
+        with:
+          go-version: stable
+          check-latest: true
+
+      # Some tests run these programs; without them those tests skip.
+      - name: Install zstd
+        run: sudo apt-get update && sudo apt-get install -y zstd
 
       - name: Test
         run: go test -race ./...
