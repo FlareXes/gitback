@@ -7,6 +7,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// runCmd is `gitback run`, the command a schedule should call: discover, sync
+// and snapshot under one lock (app.Run). Its exit status is 0 for a complete
+// backup, 2 when some mirrors failed, and 1 when it could not finish.
 var runCmd = &cobra.Command{
 	Use:   "run",
 	Short: "Run the full GitBack backup workflow",

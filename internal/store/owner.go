@@ -70,8 +70,10 @@ func CheckOwner(dir, owner string) error {
 	return verifyMarker(dir, marker, filepath.Clean(owner))
 }
 
-// create writes the marker with O_EXCL. A failed write removes the file
-// again, so a full disk never leaves an empty marker behind.
+// createMarker writes the marker, failing with os.ErrExist if it is already
+// there. O_EXCL makes "create it" and "find it taken" one atomic step. A
+// failed write removes the file again, so a full disk never leaves an empty
+// marker behind.
 func createMarker(marker, owner string) error {
 	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -90,7 +92,8 @@ func createMarker(marker, owner string) error {
 	return err
 }
 
-// verify compares the marker's owner with owner.
+// verifyMarker returns nil if the marker names owner, and an
+// *OwnerConflictError if it names someone else.
 func verifyMarker(dir, marker, owner string) error {
 	current, err := readMarker(marker)
 	if err != nil {
@@ -102,9 +105,10 @@ func verifyMarker(dir, marker, owner string) error {
 	return &OwnerConflictError{Dir: dir, Marker: marker, Owner: current, Self: owner}
 }
 
-// read returns the marker's owner. An empty marker may be another
-// instance between create and write, so it is re-read briefly before
-// being reported as empty.
+// readMarker returns the marker's owner. O_EXCL creates the file before its
+// content is written, so a marker that reads empty may belong to an instance
+// that is still writing it. It is re-read for up to 80 ms before the empty
+// answer is believed.
 func readMarker(marker string) (string, error) {
 	for i := 0; ; i++ {
 		b, err := os.ReadFile(marker)

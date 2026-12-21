@@ -22,7 +22,8 @@ type FsckState struct {
 	Verified map[string]string `json:"verified"`
 }
 
-// SaveFsckState writes the state atomically.
+// SaveFsckState records, for each mirror key, when it last passed fsck. The
+// file is replaced atomically.
 func SaveFsckState(path string, now time.Time, verified map[string]time.Time) error {
 
 	state := FsckState{
@@ -43,9 +44,14 @@ func SaveFsckState(path string, now time.Time, verified map[string]time.Time) er
 	})
 }
 
-// LoadFsckState reads the state. A missing file returns an error satisfying
-// errors.Is(err, os.ErrNotExist). A time that does not parse is skipped, so
-// that mirror is just checked again.
+// LoadFsckState reads fsck.json and returns, for each mirror key, when it
+// last passed fsck. The caller uses it to decide which mirrors are due for a
+// check again.
+//
+// A missing file returns an error satisfying errors.Is(err, os.ErrNotExist),
+// which is the normal first-run case. A time that cannot be parsed is
+// skipped rather than failing the whole load: that one mirror is then just
+// checked again, which costs time and never correctness.
 func LoadFsckState(path string) (map[string]time.Time, error) {
 
 	file, err := os.Open(path)

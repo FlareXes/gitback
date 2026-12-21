@@ -10,6 +10,8 @@ type advice struct {
 	fix  string
 }
 
+// causeAdvice is the table of advice by cause. The rail shows the entry
+// beside a failed mirror.
 var causeAdvice = map[domain.Cause]advice{
 	domain.CauseAuthFailure: {
 		"GitHub rejected the token",
@@ -41,8 +43,9 @@ var causeAdvice = map[domain.Cause]advice{
 	},
 }
 
-// adviceFor returns the advice for cause, or the zero value when there is
-// none.
+// adviceFor returns the advice for cause. For a cause with no entry it
+// returns the zero advice, whose fields are empty, so callers can print only
+// what is present.
 func adviceFor(cause domain.Cause) advice {
 	return causeAdvice[cause]
 }

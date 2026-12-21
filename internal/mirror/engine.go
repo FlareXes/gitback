@@ -11,6 +11,9 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
+// Engine syncs the mirrors. Sync is its one operation; the fields below are
+// the dependencies it runs against, several of which exist so tests can
+// replace them.
 type Engine struct {
 	cfg    *config.Config
 	paths  store.Paths
@@ -58,9 +61,14 @@ type Engine struct {
 	abort context.CancelCauseFunc
 }
 
-// New returns an engine ready to sync. It fails when there is no GitHub
-// token: every git call needs one, so without it each repository would fail
-// in turn and the run would only end after trying them all.
+// New returns an engine ready to sync, with its production settings: clone
+// URLs from the repo, https as the only git transport, and a 5 second retry
+// backoff unit. The GitHub token is read here (GITBACK_TOKEN first, then the
+// token file) and kept in memory for the run.
+//
+// New fails when there is no token. Every git call needs one, so without it
+// each repository would fail in turn and the run would only end after
+// trying them all.
 func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) (*Engine, error) {
 
 	token, err := config.ReadToken(paths, logger)
@@ -87,60 +95,79 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 	return e, nil
 }
 
+// Sync brings every mirror in the inventory up to date and records the result
+// in mirrors.json. For each repository it clones a missing mirror, repairs a
+// corrupt one, or fetches new data into a healthy one (refreshMirror), using
+// a pool of sync.workers goroutines.
+//
+// The steps are: read the inventories, run the pool, save mirrors.json and
+// the fsck ledger, log a summary, then decide the result:
+//
+//   - nil: every mirror succeeded.
+//   - *domain.PartialError: the run finished but some mirrors failed.
+//   - the cancellation error: Ctrl+C or SIGTERM; progress up to then is saved.
+//   - an error wrapping a disk-full cause: the first worker to hit a full
+//     disk stopped the whole run.
+//   - any other error: the inventories could not be read, or the state could
+//     not be saved.
+//
+// mirrors.json is written on every outcome except an unreadable inventory,
+// so a failed or interrupted run is still visible to `gitback health`.
 func (e *Engine) Sync(parent context.Context) error {
 
-	// One full disk fails every worker the same way, so the first
-	// worker to see it stops the run instead of letting N repos each
-	// fail (and retry) separately. The others are then reported as
-	// interrupted, exactly like Ctrl+C.
+	// A full disk fails every worker the same way. Cancelling with a cause
+	// lets the first worker that sees it stop the run, instead of every
+	// remaining repo failing and retrying on its own. The others are then
+	// reported as interrupted, like after Ctrl+C.
 	ctx, abort := context.WithCancelCause(parent)
 	defer abort(nil)
 	e.abort = abort
 
-	// Read the record of past integrity checks now and write it back on
-	// every way out, so an interrupted run keeps the checks it finished.
+	// The fsck record is loaded now and saved on every way out, so an
+	// interrupted run keeps the checks it already finished.
 	e.loadFsckLedger()
 	defer e.saveFsckLedger()
 
 	e.stats.reset()
 
+	// A run killed by SIGKILL cannot clean up its askpass script, which
+	// holds no secret but would accumulate; clear any left by earlier runs.
 	e.removeStaleAskPassScripts()
 
 	e.progress.StageStarted(domain.StageSync)
 
 	syncStartedAt := time.Now()
 
-	// Decide what to sync first. Any problem with the inventories ends the
-	// run here, before it has done anything or touched mirrors.json.
+	// A problem with the inventories ends the run here, before any mirror
+	// or mirrors.json has been touched.
 	repos, err := e.loadJobs()
 	if err != nil {
 		return err
 	}
 
-	// The ledger follows the inventory: a repository that is gone from it
-	// (deleted upstream, renamed, access lost, or gist backup switched off)
-	// has no business in fsck.json. Only after the inventory was read
-	// successfully, so a failure to read it never empties the ledger.
+	// Drop ledger entries for repositories no longer in the inventory
+	// (deleted, renamed, access lost, gists switched off). This comes after
+	// the inventory was read successfully, so a read failure never empties
+	// the ledger.
 	e.fsck.keepOnly(repos)
 
 	repositories, gists := e.syncAll(ctx, repos)
 
 	e.progress.StageFinished(domain.StageSync, e.syncResult(repositories, gists))
 
-	// A run that was cut short did not complete a sync, so it must not
-	// reset the clock `gitback health` checks. It keeps the finish time of
-	// the last sync that did run to the end (none, if there never was one).
-	// Read before the state is rewritten below.
+	// A cancelled run did not complete a sync, so it must not reset the
+	// "last sync" time that `gitback health` checks. It keeps the previous
+	// completion time (zero if there never was one). This has to be read
+	// before SaveMirrors overwrites the file below.
 	syncCompletedAt := time.Now()
 	if ctx.Err() != nil {
 		syncCompletedAt = e.lastCompletedSync()
 	}
 
-	// What is saved covers the whole inventory. What the person was shown
-	// above is only what this run did.
+	// The saved record covers the whole inventory, including mirrors this run
+	// never reached; the summary shown above covers only what this run did.
 	recordedRepositories, recordedGists := e.completeRecord(repos, repositories, gists)
 
-	// Save each repo's outcome (success or failure) to mirrors.json
 	if err := store.SaveMirrors(
 		e.paths.MirrorsStateFile,
 		syncStartedAt,
@@ -156,21 +183,20 @@ func (e *Engine) Sync(parent context.Context) error {
 
 	e.logSyncSummary(syncStartedAt, repositories, gists)
 
-	// A disk-full abort is a failure, not an interruption: keep it
-	// visible instead of letting it read as a plain cancellation.
+	// Checked before ctx.Err(): a disk-full abort also cancels the context,
+	// and must be reported as the failure it is, not as a plain interruption.
 	if cause := context.Cause(ctx); store.IsDiskFull(cause) {
 		return fmt.Errorf("sync stopped: %w", cause)
 	}
 
-	// Surface cancellation after state is persisted, so the caller can
-	// log this as an interruption, not a failure, without losing progress.
+	// Returned only after the state is saved, so an interruption loses no
+	// progress.
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 
-	// The run completed; say so if some mirrors did not. State is saved and
-	// the other mirrors are fine, so this is not an error to retry but a
-	// result the caller must not mistake for a clean sync.
+	// The run completed but some mirrors failed. Nothing is wrong with the
+	// run itself, so this is a result (exit status 2), not an error to retry.
 	_, _, repoFailed := summarizeOutcomes(repositories)
 	_, _, gistFailed := summarizeOutcomes(gists)
 	if failed := repoFailed + gistFailed; failed > 0 {
@@ -198,6 +224,10 @@ func (e *Engine) syncResult(repositories, gists []domain.Outcome) string {
 	)
 }
 
+// logSyncSummary writes the run's totals to the log as one structured entry:
+// per kind, how many mirrors are healthy, interrupted and failed, plus how
+// many were cloned, updated, unchanged and recovered. syncResult is the
+// one-line version shown to the person; this one is for later analysis.
 func (e *Engine) logSyncSummary(
 	syncStartedAt time.Time,
 	repositories []domain.Outcome,
@@ -229,9 +259,9 @@ func (e *Engine) logSyncSummary(
 	)
 }
 
-// summarizeOutcomes buckets outcomes into healthy/interrupted/failed using
-// the same rule health.populateSyncStatus already uses (Cause ==
-// CauseCancelled, not just !LastSuccess).
+// summarizeOutcomes counts outcomes as healthy, interrupted or failed. An
+// outcome that is not a success is only "failed" if it was not cancelled;
+// health applies the same rule, so both report the same numbers.
 func summarizeOutcomes(outcomes []domain.Outcome) (healthy, interrupted, failed int) {
 	for _, o := range outcomes {
 		switch {

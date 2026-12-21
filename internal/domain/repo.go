@@ -163,6 +163,8 @@ func FromRelPath(rel string) (Repo, error) {
 
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 
+	// The ".git" belongs to the last part only: the directory names above it
+	// ("repositories", the owner) never carry it.
 	if n := len(parts); n > 0 && strings.HasSuffix(parts[n-1], mirrorSuffix) {
 		parts[n-1] = strings.TrimSuffix(parts[n-1], mirrorSuffix)
 	} else {
@@ -181,7 +183,11 @@ func FromRelPath(rel string) (Repo, error) {
 
 // Key is the short name used wherever a person or a log line needs to say
 // which repo: "alice/utils" for a repository, "gist/<id>" for a gist.
-// It is unique across both kinds, so it is also safe as a map key.
+// It is unique across both kinds, because newRepo refuses "gist" as an
+// owner. Letters keep the case they were given.
+//
+// Key is for display and for state files. It is not a path: use RelPath for
+// that.
 func (r Repo) Key() string {
 	if r.Kind == KindGist {
 		return gistKeyPrefix + "/" + r.Name

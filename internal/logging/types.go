@@ -2,12 +2,11 @@ package logging
 
 import "github.com/flarexes/gitback/internal/domain"
 
-// schemaVersion is bumped whenever Entry's field set or meaning
-// changes in a way a log consumer (SIEM, dashboard, AI pipeline) needs
-// to know about. Every entry carries it, so historical logs stay
-// interpretable even after the schema evolves.
-//
-// History:
+// schemaVersion identifies the layout of an Entry. It goes up when a field is
+// added, removed or changes meaning in a way a consumer of the log (a SIEM, a
+// dashboard, a script) needs to know about, and every entry carries it, so a
+// file written by an older version is still read correctly. Adding an event
+// does not change it. The table lists what each version changed.
 //
 //	1  the original format. "repo" held only the last path segment, so two
 //	   owners' same-named repositories were indistinguishable.
@@ -20,6 +19,12 @@ import "github.com/flarexes/gitback/internal/domain"
 //	   bump on their own.
 const schemaVersion = 3
 
+// Level is an event's severity, written to the log as the text below.
+//
+// Info is normal operation. Warn is something to look at that does not
+// stop the work, such as a retry or an interrupted run. Error is an operation
+// that failed. Critical is reserved for a mirror found corrupt and for
+// recovery of one failing, where data is at stake.
 type Level string
 
 const (
@@ -29,9 +34,10 @@ const (
 	Critical Level = "CRITICAL"
 )
 
-// Component names the internal subsystem an event belongs to.
-// Constants, not free strings — a typo in catalog.go becomes a compile
-// error instead of a silently-wrong value shipped to every consumer.
+// Component names the part of GitBack an event belongs to. It is the first
+// half of an entry's event name ("mirror.clone_failed") and what a log query
+// filters on. They are constants and not free text, so a typo in catalog.go
+// is a compile error and not a wrong value in every consumer's data.
 const (
 	ComponentConfig       = "config"
 	ComponentGitHub       = "github"
@@ -47,9 +53,10 @@ const (
 	ComponentLogRetention = "log_retention"
 )
 
-// EventDef is the single declaration point for one kind of log entry.
-// See catalog.go's package doc for the rules governing how these are
-// added.
+// EventDef declares one kind of log entry: what it is called, how severe it
+// is, what it says and how to fix it. Everything here is fixed per event, not
+// per call, so the same event always reads the same in the log. The rules for
+// adding one are at the top of catalog.go.
 type EventDef struct {
 	// Component groups this event for filtering (e.g. a SIEM query
 	// for "mirror.*"). Always one of the Component* constants above.
@@ -78,12 +85,13 @@ type EventDef struct {
 	Remediation string
 }
 
-// Entry is one structured log line. Everything through Message is
-// always present; everything after is populated only when relevant.
-// Field order here is also the emitted JSON field order — kept stable
-// and deliberate so every gitback log line reads the same way, which
-// matters for both human scanning and SIEM/AI field-position
-// assumptions.
+// Entry is one log line, written as one JSON object. Everything up to Message
+// is on every entry, and the fields after it appear only when they apply.
+//
+// The order of the fields is the order of the JSON keys, because the encoder
+// writes them in declaration order. Keep it stable: it makes every line read
+// the same way when scanned by eye, and some tools read by position. Adding a
+// field is safe; reordering them is not.
 type Entry struct {
 	// --- Envelope: present on every entry, always ---
 

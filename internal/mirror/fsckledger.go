@@ -15,17 +15,19 @@ import (
 // fsckLedger remembers when each mirror last passed `git fsck`, so a sync
 // can skip the check on mirrors verified recently (sync.fsck_interval_days).
 //
-// Workers run in parallel and all record into the same ledger, hence the
-// mutex. The ledger is read from disk when a sync starts and written back
-// when it ends, so it survives between runs. It only ever holds good news,
-// "passed at T": anything that casts doubt on a mirror (a failed check, a
-// failed update, a fresh clone) deletes its entry, which makes the mirror
-// due again at the next sync. A missing entry always means "check it".
+// Workers share one ledger, hence the mutex. It is read from disk when a sync
+// starts and written back when it ends.
+//
+// It holds only "passed at T". Anything that casts doubt on a mirror (a
+// failed check, a failed update, a fresh clone) deletes its entry, so a
+// missing entry always means "check it". That makes the ledger safe to
+// lose or to get wrong in the missing direction.
 type fsckLedger struct {
 	mu       sync.Mutex
 	verified map[string]time.Time
 }
 
+// newFsckLedger returns an empty ledger.
 func newFsckLedger() *fsckLedger {
 	return &fsckLedger{verified: map[string]time.Time{}}
 }
@@ -56,6 +58,7 @@ func (l *fsckLedger) lastPassed(key string) (time.Time, bool) {
 	return at, ok
 }
 
+// passed records that key passed fsck at now.
 func (l *fsckLedger) passed(key string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -63,6 +66,7 @@ func (l *fsckLedger) passed(key string, now time.Time) {
 	l.verified[key] = now
 }
 
+// forget removes key's record, which makes it due at the next sync.
 func (l *fsckLedger) forget(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -88,6 +92,8 @@ func (l *fsckLedger) keepOnly(repos []domain.Repo) {
 	}
 }
 
+// snapshot returns a copy of the ledger, safe to read while workers still
+// write to it. (Not related to gitback snapshots.)
 func (l *fsckLedger) snapshot() map[string]time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -111,7 +117,7 @@ func (e *Engine) fsckInterval() time.Duration {
 func (e *Engine) loadFsckLedger() {
 
 	if e.fsckInterval() <= 0 {
-		return // the record is not used, so do not read it
+		return // every mirror is checked anyway, so the record is not used
 	}
 
 	verified, err := store.LoadFsckState(e.paths.FsckStateFile)
@@ -141,9 +147,11 @@ func (e *Engine) saveFsckLedger() {
 	}
 }
 
-// fsckIfDue runs the integrity check on an existing mirror unless it
-// passed one recently enough. Everything that follows a verdict (quarantine,
-// recovery) is the caller's business; this only decides whether to look.
+// fsckIfDue runs fsck on an existing mirror unless it passed one recently
+// enough, as set by sync.fsck_interval_days. It consults the ledger, and
+// either logs that the check was skipped (with when it last passed) or runs
+// fsckMirror and returns its result. It only decides whether to look;
+// acting on a bad verdict (quarantine, recovery) is refreshMirror's job.
 func (e *Engine) fsckIfDue(ctx context.Context, repo domain.Repo) error {
 
 	now := e.now()

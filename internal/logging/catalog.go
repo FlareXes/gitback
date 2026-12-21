@@ -22,12 +22,18 @@ package logging
 //  6. Check whether an existing EventDef already fits before adding a
 //     new one — don't create "clone_error" next to "clone_failed".
 
+// The types below group the catalog by component, so a call site reads as
+// logging.Events.Mirror.CloneFailed and the compiler finds a misspelt event.
+// Each group's Component matches the Component* constant its events use.
+
 // ConfigEvents covers credential/config resolution, not sync or
 // snapshot behavior.
 type ConfigEvents struct {
 	TokenSourceResolved EventDef
 }
 
+// GitHubEvents are the events of talking to GitHub: discovery runs, the pages
+// it fetches, and the state of the token and the API rate limit.
 type GitHubEvents struct {
 	DiscoveryStarted     EventDef
 	DiscoveryCompleted   EventDef
@@ -41,6 +47,8 @@ type GitHubEvents struct {
 	TokenExpiringSoon EventDef
 }
 
+// InventoryEvents are about the inventory files, the lists of repositories and
+// gists that discovery writes and sync reads.
 type InventoryEvents struct {
 	// Written: discovery saved the inventory of one kind.
 	Written EventDef
@@ -50,6 +58,10 @@ type InventoryEvents struct {
 	ReadFailed EventDef
 }
 
+// MirrorEvents are everything that happens to one mirror: clone, update,
+// retry, the integrity check, quarantine and recovery. Most come in a
+// started / completed / failed set, and the *Interrupted ones are what a
+// cancelled run logs instead of a failure.
 type MirrorEvents struct {
 	CloneStarted   EventDef
 	CloneCompleted EventDef
@@ -96,6 +108,7 @@ type MirrorEvents struct {
 	RecoveryDeferred    EventDef
 }
 
+// SyncEvents are about a sync run as a whole, as opposed to one mirror in it.
 type SyncEvents struct {
 	Started   EventDef
 	Completed EventDef
@@ -108,6 +121,8 @@ type SyncEvents struct {
 	Interrupted EventDef
 }
 
+// SnapshotEvents follow a snapshot through its steps in order: the check of
+// the mirrors, the archive, the integrity test and checksum, and retention.
 type SnapshotEvents struct {
 	Started   EventDef
 	Completed EventDef
@@ -148,26 +163,36 @@ type RunEvents struct {
 	Started EventDef
 }
 
+// LockEvents are about the lock that keeps two commands from changing the
+// same installation at once.
 type LockEvents struct {
 	Acquired EventDef
 	Released EventDef
 	Busy     EventDef
 }
 
+// HealthEvents record that a health report was made. The report itself is
+// the entry's details.
 type HealthEvents struct {
 	HealthReport EventDef
 }
 
+// DoctorEvents record that doctor ran. The diagnosis is in the entry's
+// details.
 type DoctorEvents struct {
 	ReportGenerated EventDef
 }
 
+// LogRetentionEvents are about pruning old log files, which the logger does
+// when it opens (see pruneOldLogs).
 type LogRetentionEvents struct {
 	Pruned           EventDef
 	PruneFailed      EventDef
 	UnrecognizedFile EventDef
 }
 
+// FilesystemEvents are about the directories GitBack writes to: ones that went
+// missing, a full disk, and a directory that another installation owns.
 type FilesystemEvents struct {
 	DirectoryRecreated EventDef
 	DiskFull           EventDef
@@ -175,6 +200,8 @@ type FilesystemEvents struct {
 	OwnershipFailed    EventDef
 }
 
+// EventCatalog holds every event, grouped by component. It is the only place
+// events are declared.
 type EventCatalog struct {
 	Config       ConfigEvents
 	GitHub       GitHubEvents
@@ -190,6 +217,8 @@ type EventCatalog struct {
 	Filesystem   FilesystemEvents
 }
 
+// Events is the catalog. Use it as logger.Emit(logging.Events.Mirror.CloneFailed, ...).
+// The values are read-only by convention; nothing should assign to them.
 var Events = EventCatalog{
 
 	Config: ConfigEvents{

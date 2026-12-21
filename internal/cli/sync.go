@@ -7,6 +7,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// syncCmd is `gitback sync`: it updates the mirrors from the inventories that
+// `gitback discover` wrote. It does not write a snapshot.
 var syncCmd = &cobra.Command{
 	Use:   "sync",
 	Short: "Sync repository mirrors",

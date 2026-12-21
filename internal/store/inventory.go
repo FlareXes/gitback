@@ -14,7 +14,10 @@ import (
 // clone URL per line, so a person can read it or grep it. In memory the
 // list is []domain.Repo; the URL text exists only in this file.
 
-// WriteInventory replaces the inventory file with repos, one clone URL each.
+// WriteInventory replaces the inventory file at path with repos, one clone
+// URL per line, in the order given. `gitback discover` is the only writer.
+// The replacement is atomic, so a sync reading the file at the same time sees
+// the old list or the new one, never a partial one.
 func WriteInventory(path string, repos []domain.Repo) error {
 
 	return AtomicWriteFile(

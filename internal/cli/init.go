@@ -21,6 +21,11 @@ var (
 	initUseEnvToken bool
 )
 
+// initCmd is `gitback init`: first-time setup. It asks app.Init to create the
+// directories and the default config, and to verify and (unless
+// --use-env-token) save the GitHub token. It prints a short summary instead
+// of drawing a rail, because setup is a one-off and the token prompt has to
+// own the terminal.
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize gitback environment",
@@ -45,6 +50,9 @@ init won't prompt, and nothing is written to the token file.`,
 
 	RunE: func(cmd *cobra.Command, args []string) error {
 
+		// context.Background(), not runCancelable: init waits on a prompt
+		// and a short network call, and a signal there ends the process
+		// directly (readSecretLine restores the terminal first).
 		result, err := app.Init(context.Background(), app.InitOptions{
 			Home:      homeFlag,
 			Force:     initForce,
@@ -73,15 +81,15 @@ init won't prompt, and nothing is written to the token file.`,
 	},
 }
 
-// resolveInitToken determines the GitHub token to use during init,
-// either by reading GITBACK_TOKEN directly (useEnvToken) or by
-// prompting interactively via stdin. It deliberately touches neither
-// the network nor the filesystem — callers validate the returned token
-// against GitHub and decide whether to persist it — which keeps this
-// function cheaply testable without mocking either.
+// resolveInitToken returns the GitHub token for init. With useEnvToken it
+// reads GITBACK_TOKEN and fails if that is empty; otherwise it prints the
+// instructions for creating a token and prompts for it, reading from stdin
+// (without echo when stdin is a terminal, see readSecretLine).
 //
-// stdin is only read when useEnvToken is false; pass nil safely when
-// useEnvToken is true.
+// It does not touch the network or the filesystem: app.Init verifies the
+// token with GitHub and decides whether to save it. That also keeps this
+// function testable without either. stdin and stdinFD are used only when
+// useEnvToken is false, so nil and 0 are fine otherwise.
 func resolveInitToken(useEnvToken bool, stdin *bufio.Reader, stdinFD int) (string, error) {
 
 	if useEnvToken {
@@ -128,9 +136,11 @@ func resolveInitToken(useEnvToken bool, stdin *bufio.Reader, stdinFD int) (strin
 // errPromptInterrupted means the person pressed Ctrl+C at a prompt.
 var errPromptInterrupted = errors.New("interrupted")
 
-// readSecretLine reads one line without echoing it when fd is a terminal; when
-// input is piped or redirected it just reads the line from in. A final line
-// without a newline is accepted, so `printf %s "$TOKEN" | gitback init` works.
+// readSecretLine reads one line of secret input. When fd is a terminal it
+// turns echo off while the person types; when input is piped or redirected it
+// just reads a line from in. A final line without a newline is accepted, so
+// `printf %s "$TOKEN" | gitback init` works. Ctrl+C at the prompt returns
+// errPromptInterrupted and leaves the terminal as it was found.
 func readSecretLine(in *bufio.Reader, fd int) (string, error) {
 
 	if !term.IsTerminal(fd) {
@@ -144,9 +154,10 @@ func readSecretLine(in *bufio.Reader, fd int) (string, error) {
 		return line, nil
 	}
 
-	// ReadPassword restores the terminal when it returns, but Ctrl+C ends the
-	// process before it gets the chance and would leave the person's terminal
-	// silent. So catch the signal, put the terminal back ourselves, and stop.
+	// ReadPassword turns echo off and restores it when it returns, but a
+	// Ctrl+C would end the process before that and leave the person's
+	// terminal silent. So catch the signal, restore the terminal ourselves,
+	// and stop.
 	state, err := term.GetState(fd)
 	if err != nil {
 		return "", err
@@ -156,6 +167,8 @@ func readSecretLine(in *bufio.Reader, fd int) (string, error) {
 	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(interrupt)
 
+	// ReadPassword blocks and cannot be cancelled, so it runs in its own
+	// goroutine and the select below waits for it or for a signal.
 	type result struct {
 		secret []byte
 		err    error
@@ -180,6 +193,7 @@ func readSecretLine(in *bufio.Reader, fd int) (string, error) {
 	}
 }
 
+// init registers the flags of `gitback init`.
 func init() {
 
 	initCmd.Flags().BoolVar(

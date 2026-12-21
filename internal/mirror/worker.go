@@ -14,13 +14,17 @@ type SyncFunc func(
 	domain.Repo,
 ) error
 
-// buildOutcome builds the domain.Outcome outcome for one sync attempt,
-// given its name and whatever error (if any) syncFn returned.
+// buildOutcome turns the result of syncing one repository into the
+// domain.Outcome that goes into mirrors.json. A nil error is a success. A
+// failure gets a cause: disk-full, cancelled, or whatever the git error
+// message established (authentication, not found, network and so on), or no
+// cause when it could not be established.
 //
-// Extracted as its own pure function specifically so this
-// classification logic — success vs. genuine failure vs. cancelled —
-// can be tested directly, with no channels, no WaitGroup, no
-// goroutines at all.
+// The cause is read from the attempt's own error, never from the shared
+// context's state. Another worker may cancel that context at any moment, and
+// a repository that failed for its own reasons must not be relabelled as
+// interrupted. It is a pure function so each case can be tested without
+// goroutines.
 func buildOutcome(key string, err error) domain.Outcome {
 
 	if err == nil {
@@ -30,11 +34,9 @@ func buildOutcome(key string, err error) domain.Outcome {
 		}
 	}
 
-	// Classified from the specific error returned, not ctx.Err() at some
-	// later point — see mirror.go's isCancelled doc comment. A genuine
-	// failure on one repo must never be misclassified just because
-	// another repo's cancellation flipped the shared context at the same
-	// moment. Disk-full is checked first: it is a real failure.
+	// Disk-full is tested first: it also cancels the shared context, so
+	// without the order a full disk would look like an interruption, yet it
+	// is a real failure.
 	cause := domain.Cause("")
 	switch {
 	case store.IsDiskFull(err):
@@ -54,6 +56,13 @@ func buildOutcome(key string, err error) domain.Outcome {
 	}
 }
 
+// worker is one member of the pool. It takes repositories from jobs one at a
+// time, syncs each with syncFn, and sends one Outcome per repository on
+// results, until jobs is closed. It calls wg.Done when it returns.
+//
+// If a sync fails because the disk is full, the worker stops the whole run
+// through e.abort. The remaining workers then see a cancelled context and
+// report their repositories as interrupted.
 func (e *Engine) worker(
 	ctx context.Context,
 	syncFn SyncFunc,
@@ -68,7 +77,8 @@ func (e *Engine) worker(
 
 		err := syncFn(ctx, repo)
 
-		// First disk-full wins; later calls are no-ops.
+		// Stops the whole run. Every worker may reach this, but only the
+		// first abort sets the cause; the rest are no-ops.
 		if store.IsDiskFull(err) && e.abort != nil {
 			e.abort(err)
 		}
@@ -80,6 +90,10 @@ func (e *Engine) worker(
 	}
 }
 
+// startWorkers starts sync.workers goroutines running worker, all reading the
+// same jobs channel and writing the same results channel, so the work is
+// shared out as each one becomes free. The caller waits on wg and closes
+// results afterwards.
 func (e *Engine) startWorkers(
 	ctx context.Context,
 	syncFn SyncFunc,

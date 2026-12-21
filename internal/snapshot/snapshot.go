@@ -19,6 +19,9 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
+// Engine creates snapshots. It holds the configuration, the paths and the
+// logger it needs; Create is its one operation, and now is replaced in tests
+// to control the timestamp.
 type Engine struct {
 	cfg    *config.Config
 	paths  store.Paths
@@ -32,6 +35,7 @@ type Engine struct {
 	progress domain.Progress
 }
 
+// New returns an Engine. progress may be nil.
 func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) *Engine {
 	return &Engine{
 		cfg:      cfg,
@@ -42,25 +46,44 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 	}
 }
 
+// Create writes one snapshot of the mirrors into the snapshot directory as
+// <time>.tar.zst, with a <time>.tar.zst.sha256 file beside it. It runs these
+// steps, and stops at the first that fails:
+//
+//  1. Check that tar and zstd are installed.
+//  2. Check that the last sync left no failed mirror (verifyMirrors).
+//  3. Choose the file name from the current time, and refuse if it exists.
+//  4. Stream tar into zstd to write the archive (writeArchive).
+//  5. Test the archive with `zstd -t`.
+//  6. Write the checksum file.
+//  7. Apply retention (not for partial snapshots).
+//
+// If some mirrors failed their last sync, step 2 stops the run unless force
+// is set. A forced snapshot is named <time>.partial.tar.zst, is still tested
+// and checksummed, and makes Create return a *domain.PartialError after it
+// succeeds, so the caller can report it without calling it a failure.
+//
+// A full disk shows up as a failure of tar or zstd and is reported as such.
+// On any failure the half-written archive and checksum are removed. Create
+// holds no lock of its own; the caller holds the run lock.
 func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	start := time.Now()
 
 	e.progress.StageStarted(domain.StageSnapshot)
 
-	// Verify dependencies before doing anything.
+	// Missing tar or zstd is cheapest to report before any work is done.
 	if err := e.verifyDependencies(); err != nil {
 
 		return err
 	}
 
-	// partial is true when some mirrors are failing and --force went ahead
-	// anyway. Such a snapshot is still worth having (the failing mirrors keep
-	// their last good copy), but it is named differently and never triggers
+	// partial is set when some mirrors are failing and force went ahead
+	// anyway. Such a snapshot is still worth having, because a failing mirror
+	// keeps its last good copy, but it is named differently and never runs
 	// retention, so it cannot push good snapshots out.
 	partial := false
 
-	// Verify mirror state
 	e.progress.Working("verifying mirrors")
 	unhealthy := 0
 	if err := e.verifyMirrors(); err != nil {
@@ -71,6 +94,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 			return err
 		}
 
+		// A second entry, so the log shows that the failure was overridden
+		// on purpose and not ignored.
 		e.logger.Emit(
 			logging.Events.Snapshot.VerificationFailed,
 			logging.WithRemediation("--force enabled; continuing despite verification failure"),
@@ -89,7 +114,9 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, archiveName(timestamp, partial))
 	checksumFile := archiveFile + ".sha256"
 
-	// check if archiveFile already exists to avoid collision
+	// Two snapshots in the same second would share a name. Refuse here;
+	// writeArchive also creates the file exclusively, for a race after this
+	// check.
 	if _, err := os.Stat(archiveFile); err == nil {
 
 		errMsg := fmt.Errorf("snapshot already exists: %s", archiveFile)
@@ -103,10 +130,10 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		return errMsg
 	}
 
-	// Everything written from here on is partial until the checksum is
-	// done. Registered before the first byte is written so a failure in
-	// ANY step (tar, zstd, checksum, Ctrl+C) leaves nothing behind. This
-	// matters most when the disk is full.
+	// Until the checksum is written the snapshot is unfinished. This cleanup
+	// is set up before the first byte so that a failure in any later step
+	// (tar, zstd, the test, the checksum, Ctrl+C) leaves no half-made file
+	// behind. That matters most on a full disk.
 	completed := false
 	defer func() {
 		if !completed {
@@ -115,9 +142,9 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		}
 	}()
 
-	// tar streams into zstd, which writes the archive: the uncompressed tar
-	// never exists on disk, so the space needed is the archive's own size,
-	// not that plus a full copy of the mirrors.
+	// tar streams into zstd, so the uncompressed tar never exists on disk:
+	// the space needed is the archive's size, not that plus a copy of the
+	// mirrors.
 	e.logger.Emit(logging.Events.Snapshot.ArchiveStarted)
 
 	e.progress.Working("creating archive")
@@ -135,9 +162,9 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 			"size_bytes": archiveSize,
 		}))
 
-	// A snapshot is only a backup if it can be read back. Test the
-	// compressed file before it is checksummed and before retention can
-	// delete older snapshots on the strength of it.
+	// An archive that cannot be read back is not a backup. It is tested
+	// before it is checksummed, and before retention deletes older snapshots
+	// because this one exists.
 	testStarted := time.Now()
 
 	if err := e.testArchive(ctx, archiveFile); err != nil {
@@ -150,7 +177,8 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		logging.WithDetails(map[string]any{"archive": archiveFile}),
 	)
 
-	// Generate checksum.
+	// The checksum file is written last, so its presence also tells anything
+	// watching the directory that the archive is finished.
 	e.logger.Emit(logging.Events.Snapshot.ChecksumStarted)
 
 	e.progress.Working("generating checksum")
@@ -168,14 +196,18 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		}),
 	)
 
+	// From here the snapshot is good and must not be removed, whatever
+	// retention does.
 	completed = true
 
-	// Apply retention policy. A partial snapshot never prunes: deleting
-	// good snapshots to make room for an incomplete one is the wrong trade.
+	// A partial snapshot never prunes: deleting good snapshots to make room
+	// for an incomplete one would be the wrong trade.
 	if partial {
 		e.progress.Working("retention skipped (snapshot is partial)")
 	} else {
 		e.progress.Working("applying retention policy")
+		// Logged, not returned: a cleanup problem does not make the new
+		// snapshot any less good.
 		if err := ApplyRetention(e.cfg, e.logger); err != nil {
 			e.logger.Emit(logging.Events.Snapshot.RetentionFailed, logging.WithError(err))
 		}
@@ -226,7 +258,7 @@ type unhealthyMirrors struct {
 
 func (u *unhealthyMirrors) Error() string { return u.msg }
 
-// verifyDependencies checks if required system dependencies are available.
+// verifyDependencies reports a missing tar or zstd.
 func (e *Engine) verifyDependencies() error {
 
 	required := []string{"tar", "zstd"}
@@ -242,7 +274,15 @@ func (e *Engine) verifyDependencies() error {
 	return nil
 }
 
-// verifyMirrors checks the health of all mirrored repositories.
+// verifyMirrors decides whether the mirrors are fit to snapshot. It reads the
+// result of the last sync from mirrors.json and returns an *unhealthyMirrors
+// error, listing the failed repositories and gists and what to run next, if
+// any mirror failed. It does not inspect the mirrors on disk; sync is what
+// checks them, and mirrors.json is its record.
+//
+// A missing mirrors.json means no sync has run, and gets its own message.
+// A mirror that was only interrupted does not count as failed, because its
+// previous copy is intact (see failedKeys).
 func (e *Engine) verifyMirrors() error {
 
 	e.logger.Emit(logging.Events.Snapshot.VerificationStarted)
@@ -307,23 +347,27 @@ func failedKeys(outcomes []domain.Outcome) []string {
 	return keys
 }
 
-// tarArgs builds the tar command line for an archive, written to stdout,
-// containing:
+// tarArgs builds the tar arguments for the archive, which tar writes to
+// stdout. It contains:
 //
 //	<mirror_root>/repositories/
 //	<mirror_root>/gists/          (only if it exists)
+//	mirrors.json                  (the state file)
 //
-//	state/mirrors.json
+// Only these are named, rather than the whole mirror root minus some
+// exclusions, so anything else in that directory (quarantined copies, the
+// ownership marker, whatever is added later) stays out of snapshots without
+// anyone having to remember to exclude it.
 //
-// This is an include list on purpose. Anything else under mirror_root
-// (quarantined copies, the ownership marker, whatever a future version
-// adds) stays out of snapshots without anyone having to remember to
-// exclude it. Member paths keep the "<mirror_root name>/..." prefix.
+// Members are stored relative to the mirror root's parent, so they start
+// with the root's own name ("mirrors/repositories/...").
 func (e *Engine) tarArgs() ([]string, error) {
 
 	mirrorRoot := e.cfg.Storage.MirrorRoot
 	parent := filepath.Dir(mirrorRoot)
 
+	// -cf - is "create, write the archive to stdout". -C changes directory
+	// for the names that follow it; the state file below needs its own.
 	args := []string{"-cf", "-", "-C", parent}
 
 	for _, dir := range []string{
@@ -333,7 +377,8 @@ func (e *Engine) tarArgs() ([]string, error) {
 
 		_, err := os.Stat(dir)
 
-		// Normal: no gists yet, or gist backup is off.
+		// Normal: no gists yet, or gist backup is off. Naming a missing
+		// directory would make tar fail.
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -352,7 +397,8 @@ func (e *Engine) tarArgs() ([]string, error) {
 		args = append(args, member)
 	}
 
-	// Add mirror state file.
+	// The state file records which mirrors were healthy when this snapshot
+	// was taken, so a restore can tell.
 	args = append(
 		args,
 		"-C",
@@ -363,16 +409,15 @@ func (e *Engine) tarArgs() ([]string, error) {
 	return args, nil
 }
 
-// writeArchive writes the snapshot to archiveFile: tar's output goes straight
-// into zstd's input through a pipe, and zstd writes the file. The file is
-// created here, owner-only and refusing to reuse an existing one, so the
-// archive is never readable by others (the process umask does not apply) and
-// one that appeared since the collision check is not overwritten.
+// writeArchive runs tar and pipes its output into zstd, which writes
+// archiveFile. The file is created here, owner-only and never over an
+// existing file, so the archive is not readable by other users and a file
+// that appeared after Create's name check is not overwritten.
 //
-// If either program fails the archive is not usable. When zstd fails, tar then
-// dies on the closed pipe, so zstd's error is the cause and is the one
-// reported. When tar fails, zstd happily finishes a valid but truncated
-// archive, so tar's failure must not be missed.
+// Both programs' results matter. If zstd fails, tar then dies on the broken
+// pipe, so zstd's error is the real cause and is reported first. If tar
+// fails, zstd still finishes a valid but truncated archive, so tar's failure
+// must not be lost either.
 func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 
 	args, err := e.tarArgs()
@@ -380,6 +425,8 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 		return err
 	}
 
+	// O_EXCL refuses an existing file. The explicit mode is what makes the
+	// archive owner-only: the shell's umask is not applied to it.
 	out, err := os.OpenFile(archiveFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -399,11 +446,14 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 	tar.Stdout = pipeWrite
 	tar.Stderr = &tarOut
 
+	// -T2: two threads. -q: no progress output. -c: write to stdout, which
+	// is the archive file. The final "-" reads the archive from stdin.
 	zstd := exec.CommandContext(ctx, "zstd", "-T2", "-q", "-c", "-")
 	zstd.Stdin = pipeRead
 	zstd.Stdout = out
 	zstd.Stderr = &zstdOut
 
+	// zstd starts first so a reader is waiting before tar writes.
 	if err := zstd.Start(); err != nil {
 		return fmt.Errorf("start zstd: %w", err)
 	}
@@ -415,15 +465,16 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 		return fmt.Errorf("start tar: %w", err)
 	}
 
-	// The children hold their own ends. Ours must go, or zstd would never
-	// see the end of tar's output.
+	// The children now hold their own copies of the pipe. Ours must be
+	// closed, or zstd would wait forever for end of input.
 	pipeWrite.Close()
 	pipeRead.Close()
 
 	tarErr := tar.Wait()
 	zstdErr := zstd.Wait()
 
-	// A cancelled run is an interruption, not a tool failure.
+	// After Ctrl+C both programs die with errors of their own. Report the
+	// interruption, not those.
 	if ctx.Err() != nil {
 		return fmt.Errorf("archive interrupted: %w", ctx.Err())
 	}
@@ -436,7 +487,8 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 		)
 	}
 
-	// tar only reads the mirrors, so a full disk cannot be why it failed.
+	// tar only reads the mirrors, so a full disk cannot be why it failed,
+	// unlike zstd above.
 	if tarErr != nil {
 		return fmt.Errorf("tar failed: %s", strings.TrimSpace(tarOut.String()))
 	}
@@ -444,9 +496,9 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 	return nil
 }
 
-// testArchive runs `zstd -t` on the finished archive, which decompresses it
-// to nowhere and checks every block's checksum. A truncated or corrupt
-// archive is an error here rather than a surprise at restore time.
+// testArchive runs `zstd -t`, which decompresses the archive to nowhere and
+// checks every block's checksum. A truncated or corrupt archive fails here,
+// not at restore time.
 func (e *Engine) testArchive(ctx context.Context, archiveFile string) error {
 
 	out, err := exec.CommandContext(ctx, "zstd", "-t", "-q", archiveFile).CombinedOutput()
@@ -472,8 +524,11 @@ func fileSize(path string) int64 {
 	return info.Size()
 }
 
-// sha256 writes a SHA-256 checksum file for input (in the format
-// `sha256sum -c` reads) and returns the digest as hex.
+// sha256 hashes the file input, writes the digest to the file output in the
+// format `sha256sum -c` reads, and returns the digest as hex. The line is
+// the digest, two spaces, then the bare file name of input, so the check
+// works when run from the snapshot directory. The checksum file is
+// owner-only (0600), like the archive.
 func (e *Engine) sha256(input string, output string) (string, error) {
 
 	file, err := os.Open(input)

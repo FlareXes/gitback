@@ -8,8 +8,11 @@ import (
 	"github.com/flarexes/gitback/internal/logging"
 )
 
-// Health builds the health report for this installation and records it in
-// the log. Rendering the report (text or JSON) is the caller's job.
+// Health builds the health report for this installation (sync state,
+// snapshots, quarantine, orphans, disk space) and records it in the log. The
+// report is data; showing it as text or JSON is the caller's job. A report
+// that finds problems is still a successful call: use HealthResult to turn it
+// into an exit status.
 func (a *App) Health() (*health.HealthReport, error) {
 	report, err := health.Generate(a.Config, a.Paths)
 	if err != nil {
@@ -26,9 +29,11 @@ func (a *App) Health() (*health.HealthReport, error) {
 	return report, nil
 }
 
-// HealthResult is the exit-status view of a report: nil when healthy, a
-// *domain.PartialError when the report found problems. Call it after the
-// report has been shown.
+// HealthResult converts a report into the error a command should return:
+// nil when the status is healthy, a *domain.PartialError (exit status 2)
+// when it is not, so a scheduler can alert on a degraded installation. It is
+// separate from Health so the report can be shown before the status is
+// decided.
 func HealthResult(report *health.HealthReport) error {
 	if report.Status == "healthy" {
 		return nil

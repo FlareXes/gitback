@@ -7,6 +7,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// discoverCmd is `gitback discover`: it refreshes the lists of repositories
+// and gists from GitHub. It touches no mirror, so the next sync is what
+// acts on the changes.
 var discoverCmd = &cobra.Command{
 	Use:   "discover",
 	Short: "Discover GitHub repositories",

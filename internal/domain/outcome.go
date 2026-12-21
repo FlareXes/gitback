@@ -16,18 +16,47 @@ import (
 // classified — never guess.
 type Cause string
 
+// The values are written to mirrors.json and to the log, so their text is
+// part of GitBack's output: renaming one changes what a log rule or a script
+// sees. Add a new value for a new category, and never reuse a name for a
+// different meaning.
 const (
-	CauseAuthFailure      Cause = "auth_failure"
-	CauseNetworkError     Cause = "network_error"
+	// GitHub rejected the credentials, or the network failed (including a
+	// certificate problem).
+	CauseAuthFailure  Cause = "auth_failure"
+	CauseNetworkError Cause = "network_error"
+
+	// Access was refused (GitHub's 403 or the operating system's), or the
+	// disk is full.
 	CausePermissionDenied Cause = "permission_denied"
 	CauseDiskFull         Cause = "disk_full"
-	CauseCorruption       Cause = "corruption"
-	CauseNotFound         Cause = "not_found"
-	CauseAlreadyExists    Cause = "already_exists"
-	CauseTimeout          Cause = "timeout"
-	CauseCancelled        Cause = "cancelled"
-	CauseConfigInvalid    Cause = "config_invalid"
-	CauseLockHeld         Cause = "lock_held"
+
+	// A mirror failed its integrity check.
+	CauseCorruption Cause = "corruption"
+
+	// GitHub says the repository does not exist, or the token cannot see it
+	// (a 404).
+	CauseNotFound Cause = "not_found"
+
+	// An output file is already there and was not overwritten, such as a
+	// snapshot with the same name.
+	CauseAlreadyExists Cause = "already_exists"
+
+	// A git command ran past sync.git_timeout_minutes.
+	CauseTimeout Cause = "timeout"
+
+	// The run was stopped on purpose (Ctrl+C, a service stop). Not a fault;
+	// see Outcome.
+	CauseCancelled Cause = "cancelled"
+
+	// The configuration or the installation's layout cannot be used, such as
+	// a storage directory that another installation owns.
+	CauseConfigInvalid Cause = "config_invalid"
+
+	// Another gitback process holds the run lock.
+	CauseLockHeld Cause = "lock_held"
+
+	// A checksum did not match. No code sets this yet.
 	CauseChecksumMismatch Cause = "checksum_mismatch"
 )
 
@@ -71,6 +100,8 @@ type PartialError struct {
 	Failed int
 }
 
+// Error returns Summary, so a PartialError can be printed and wrapped like any
+// error. Callers recognise one with errors.As, not by its text.
 func (e *PartialError) Error() string { return e.Summary }
 
 // IsCancelled reports whether err is (or wraps) a context cancellation or

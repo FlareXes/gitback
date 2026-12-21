@@ -8,12 +8,17 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// healthJSON is the --json flag of `gitback health`.
 var healthJSON bool
 
-// healthCmd reports the current status of an already-initialized GitBack
-// installation: sync state, quarantined mirrors, snapshots, and disk
-// space. Unlike doctorCmd, it requires config to load successfully —
-// there's nothing meaningful to report on an uninitialized installation.
+// healthCmd is `gitback health`: it reports the state of an initialised
+// installation (last sync, mirrors that failed or are quarantined, orphans,
+// snapshots, disk space) and sets the exit status to 2 when it finds
+// problems, so a schedule can alert on it. With --json it prints the report as
+// data, for monitoring, and draws no rail.
+//
+// Unlike doctorCmd it needs the configuration to load, since there is nothing
+// meaningful to report on an installation that does not exist.
 var healthCmd = &cobra.Command{
 	Use:   "health",
 	Short: "Show GitBack health report",
@@ -56,6 +61,7 @@ var healthCmd = &cobra.Command{
 	},
 }
 
+// init registers the --json flag.
 func init() {
 
 	healthCmd.Flags().BoolVar(

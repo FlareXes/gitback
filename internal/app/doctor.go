@@ -8,8 +8,9 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// Problems is how many checks failed. Doctor itself never fails because of
-// them; the caller decides what a failed check means for its exit status.
+// Problems is how many of the report's checks failed. Doctor itself never
+// returns an error because of them; the caller decides what a failed check
+// means for its exit status.
 func (r *DoctorResult) Problems() int {
 	n := 0
 	for _, c := range r.Report.Checks {
@@ -32,12 +33,16 @@ type DoctorResult struct {
 	Warnings []string
 }
 
-// Doctor checks the environment and the installation. Unlike Open it needs
-// no valid configuration: a missing or broken config is reported as a
-// failed check, so the person sees everything that is wrong in one pass.
+// Doctor checks the environment and the installation (tools present, paths,
+// permissions, configuration, token) and returns the report. Unlike Open it
+// needs no valid configuration: a missing or broken config is reported as a
+// failed check, so the person sees everything that is wrong in one pass
+// instead of one problem per attempt.
 //
-// It is read-only apart from appending its report to the log, so it never
-// prunes old logs.
+// It returns an error only when it cannot produce a report at all (the home
+// directory cannot be resolved, say). Problems it finds are in the report.
+// It writes nothing except the report entry in the log, and it never prunes
+// old logs.
 func Doctor(home string) (*DoctorResult, error) {
 	paths, err := store.Resolve(home)
 	if err != nil {
@@ -46,10 +51,10 @@ func Doctor(home string) (*DoctorResult, error) {
 
 	result := &DoctorResult{Home: paths.Home}
 
-	// Best effort: doctor must still produce a full report even when log
-	// writing itself is broken. A nil logger discards events, so the rest
-	// of the function needs no special case. Zero keep/retention values
-	// disable pruning.
+	// If the log cannot be opened, carry on without it: doctor is what the
+	// person runs when something is broken, so it must still report. A nil
+	// logger discards events, so nothing below needs a special case. The two
+	// zeros turn log pruning off.
 	logger, err := logging.New(paths.LogDir, paths.Home, 0, 0)
 	if err != nil {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("Could not open log file: %v", err))

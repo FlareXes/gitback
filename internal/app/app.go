@@ -68,7 +68,9 @@ func Open(home string, progress domain.Progress) (*App, error) {
 	}, nil
 }
 
-// Close releases the log file. It is safe to call on a nil App.
+// Close finishes the installation's log: it reports, as a warning, any log
+// lines that could not be written, then closes the log file. It is safe to
+// call on a nil App, so `defer a.Close()` works right after a failed Open.
 func (a *App) Close() {
 	if a == nil {
 		return
@@ -88,8 +90,10 @@ func (a *App) Close() {
 	}
 }
 
-// ExampleConfig returns the documented example config.toml that
-// `gitback config example` prints. It needs no installation.
+// ExampleConfig returns the documented example config.toml, with every
+// setting, its default and notes on edge cases. `gitback config example`
+// prints it. It needs no installation, which is why it is a function of the
+// package and not of App.
 func ExampleConfig() string {
 	return config.Example
 }

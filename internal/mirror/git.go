@@ -40,7 +40,23 @@ func (e *Engine) withGitTimeout(ctx context.Context) (context.Context, context.C
 	return context.WithCancel(ctx)
 }
 
-// Execute a git command with retry support.
+// runGit runs git with args and returns its combined output. It is the one
+// place GitBack runs git against GitHub, so retries, timeouts and error
+// classification live here. gitSafetyArgs go before args, and env is the
+// environment the process gets (see gitEnv). repo only labels log entries.
+//
+// Each attempt runs under its own timeout. If git fails, classifyGit
+// decides from its output whether trying again can help; if so, runGit waits
+// n times retryWait after attempt n and tries again, up to
+// sync.retry_attempts. It returns at once, without retrying, for:
+//
+//   - a timeout (returned as ErrGitTimeout)
+//   - a cancelled run
+//   - a full disk (returned as the disk-full error)
+//   - an error that classifyGit calls permanent, such as bad credentials
+//
+// A failure is returned as a *gitError carrying git's own message and the
+// cause when it was established.
 func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, args ...string) ([]byte, error) {
 
 	var lastErr error
@@ -92,16 +108,14 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 		}
 		lastOutput = output
 
-		// If the context is already canceled (e.g. Ctrl+C/SIGTERM via
-		// runCancelable), stop retrying immediately rather than
-		// attempting another doomed subprocess spawn.
+		// Cancelled (Ctrl+C, SIGTERM): do not start another process just to
+		// have it killed.
 		if ctx.Err() != nil {
 			return lastOutput, ctx.Err()
 		}
 
-		// A full disk is not transient: retrying only burns 15s of
-		// backoff per repo and hits the same wall. Fail fast and let
-		// the caller stop the run.
+		// A full disk will not clear by itself. Returning now, rather than
+		// waiting out the backoff, lets the caller stop the whole run.
 		if derr := store.ExecDiskFull(err, output, e.cfg.Storage.MirrorRoot); store.IsDiskFull(derr) {
 			return lastOutput, derr
 		}
@@ -122,13 +136,9 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 			}),
 		)
 
-		// Linear backoff: attempt 1 -> 5s, attempt 2 -> 10s.
-		//
-		// time.Sleep is not context-aware — it always runs for its
-		// full duration regardless of cancellation. Using a select on
-		// ctx.Done() alongside a timer means a signal arriving mid-wait
-		// interrupts the backoff immediately instead of forcing the
-		// shutdown to wait out up to 10s of a pointless sleep.
+		// Linear backoff: n times retryWait (5s by default, then 10s). A
+		// timer in a select, not time.Sleep, so Ctrl+C ends the wait at once
+		// instead of after the full delay.
 		wait := time.Duration(attempt) * e.retryWait
 		timer := time.NewTimer(wait)
 

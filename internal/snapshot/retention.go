@@ -27,6 +27,7 @@ func archiveName(stamp string, partial bool) string {
 	return stamp + archiveSuffix
 }
 
+// isPartial reports whether a snapshot file name is a partial snapshot.
 func isPartial(name string) bool {
 	return strings.HasSuffix(name, partialMarker+archiveSuffix)
 }
@@ -34,15 +35,15 @@ func isPartial(name string) bool {
 // planRetention returns the snapshot file names to delete, given every
 // snapshot name in the directory and how many complete snapshots to keep.
 //
-// Two rules, both about never losing a good backup to a bad one:
+// Two rules, so that a bad snapshot never costs a good one:
 //
-//  1. Only complete snapshots count toward keep. A run of partial snapshots
-//     (some mirrors failing) must not push the last good ones out.
-//  2. A partial snapshot is kept until a complete snapshot newer than it
-//     exists; after that it is superseded and deleted. Partial snapshots
-//     are never the reason a complete one is deleted.
+//  1. Only complete snapshots count toward keep, so a run of partial
+//     snapshots cannot push the last good ones out.
+//  2. A partial snapshot stays until a complete snapshot newer than it
+//     exists. After that it is superseded and deleted.
 //
-// Names start with a UTC timestamp, so sorting them sorts them in time.
+// Names start with a fixed-width UTC timestamp, so comparing the names as
+// strings compares them in time.
 func planRetention(names []string, keep int) []string {
 
 	var complete, partial []string
@@ -77,10 +78,15 @@ func planRetention(names []string, keep int) []string {
 	return toDelete
 }
 
-// ApplyRetention removes old snapshots after a
-// successful snapshot creation (see planRetention for what is kept).
+// ApplyRetention deletes old snapshots so that only snapshot.keep_last
+// complete ones remain. It lists the snapshot directory, asks planRetention
+// which files go, and removes each archive together with its .sha256 file.
+// Create calls it after a complete snapshot has been written and tested.
 //
-// Retention is disabled when configured <= 0.
+// It does nothing when keep_last is 0 or less, which is the "keep
+// everything" setting. A snapshot that cannot be deleted is logged and
+// skipped, and the rest are still processed; the error returned is for
+// failing to read the directory at all.
 func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 
 	snapshotDir := cfg.Snapshot.OutputDirectory
@@ -118,9 +124,8 @@ func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 
 	toDelete := planRetention(snapshots, snapshotRetentionCount)
 
-	// Nothing to delete is still an answer. Without this event a log shows
-	// retention_started and then nothing, which reads like a cleanup that
-	// hung or died.
+	// Log the empty result too, or the log shows retention_started and
+	// nothing after it, which looks like a cleanup that hung.
 	if len(toDelete) == 0 {
 		logger.Emit(
 			logging.Events.Snapshot.RetentionCompleted,
@@ -140,7 +145,6 @@ func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 
 	for _, snapshot := range toDelete {
 
-		// delete snapshot file
 		snapshotPath := filepath.Join(
 			snapshotDir,
 			snapshot,
@@ -166,7 +170,9 @@ func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 			snapshot,
 		)
 
-		// delete corresponding checksum file
+		// The archive is gone. If the delete above had failed we would have
+		// skipped to the next one, leaving the checksum beside the archive
+		// that is still there.
 		checksum := snapshot + ".sha256"
 
 		checksumPath := filepath.Join(
@@ -174,7 +180,8 @@ func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 			checksum,
 		)
 
-		// if checksum file doesn't exist, skip it and keep filename for logs
+		// A missing checksum is not an error (it may have been removed by
+		// hand); it is only recorded.
 		if _, err := os.Stat(checksumPath); os.IsNotExist(err) {
 
 			missingChecksums = append(

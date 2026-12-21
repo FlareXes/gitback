@@ -20,6 +20,7 @@ type syncStats struct {
 	recovered atomic.Int64 // a corrupt mirror was quarantined and re-cloned
 }
 
+// reset zeroes the counters; the engine is reused and each Sync starts clean.
 func (s *syncStats) reset() {
 	s.cloned.Store(0)
 	s.updated.Store(0)

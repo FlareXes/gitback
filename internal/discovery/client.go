@@ -17,6 +17,11 @@ import (
 // connection would hang `gitback run` forever, holding the run lock.
 const defaultPageTimeout = 60 * time.Second
 
+// Client talks to GitHub on behalf of one discovery run. It holds the
+// authenticated API client and what discovery needs around it: the config
+// (which kinds to list, and the affiliation), the paths of the inventory
+// files, a logger and a progress sink. Build it with New, call Discover once,
+// and drop it; it keeps no state between runs.
 type Client struct {
 	cfg    *config.Config
 	paths  store.Paths
@@ -35,6 +40,12 @@ type Client struct {
 	progress domain.Progress
 }
 
+// New builds a Client. It reads the GitHub token (from GITBACK_TOKEN or the
+// token file, see config.ReadToken) and makes the API client from it, so a
+// missing token fails here, before any network call. It does not contact
+// GitHub; the first request is made by Discover.
+//
+// progress may be nil, and then discovery runs silently.
 func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress domain.Progress) (*Client, error) {
 	token, err := config.ReadToken(paths, logger)
 	if err != nil {

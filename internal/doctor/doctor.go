@@ -16,11 +16,26 @@ import (
 	"github.com/flarexes/gitback/internal/store"
 )
 
-// Generate runs every diagnostic doctor is able to run given whatever state
-// is currently on disk. Nothing here requires a valid config — a missing
-// or invalid config is reported as a failed check, not a hard error, so
-// the rest of the checks still run and the user gets a full picture of
-// what's wrong in one pass.
+// Generate runs every diagnostic it can with whatever is on disk and returns
+// them as one Report. It reads only (see the package comment for the one
+// exception), and it never stops at the first failure: a missing or invalid
+// config is a failed check and not an error, so the person sees everything
+// wrong in one run.
+//
+// The checks are in five groups, in this order:
+//  1. Environment: the operating system, and git, tar and zstd on PATH.
+//  2. Configuration: whether the file exists and whether it loads and
+//     validates.
+//  3. Filesystem: the token, today's log file and the state directory, which
+//     come from Paths and so are checked even with no config; then the mirror
+//     and snapshot directories, which are named by the config and so are
+//     checked only if it loaded.
+//  4. Ownership of those two directories, also only with a config.
+//  5. GitHub: whether the token is accepted, and when it expires.
+//
+// logger may be nil (doctor can run before a log exists). The error return is
+// there for the signature's sake: nothing can make Generate fail today, since
+// every problem becomes a check.
 func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 
 	report := &Report{}
@@ -42,9 +57,10 @@ func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 	// ------------------------------------------------------------------
 	// Configuration
 	//
-	// A missing/invalid config is reported as a failed check, not a
-	// reason to stop — everything else below is paths-based and can
-	// still be checked without it.
+	// Two checks on purpose: the first says whether there is a file at all,
+	// the second whether it is usable, and the usual fix differs.
+	// A bad config does not stop the rest; everything below that needs it
+	// is guarded by cfg != nil.
 	// ------------------------------------------------------------------
 
 	report.AddCheck(
@@ -81,8 +97,8 @@ func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 	// ------------------------------------------------------------------
 	// Filesystem
 	//
-	// Token, log, and state dir come from Paths, so they're checked
-	// regardless of whether config loaded successfully.
+	// Token, log and state directory come from Paths, so they are checked
+	// whether or not the config loaded.
 	// ------------------------------------------------------------------
 
 	report.AddCheck(
@@ -105,8 +121,8 @@ func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 		),
 	)
 
-	// Mirror/snapshot directories are user-configured, so these can only
-	// run once config has actually loaded.
+	// These two paths are settings, so there is nothing to check until the
+	// config has loaded.
 	if cfg != nil {
 
 		report.AddCheck(
@@ -127,8 +143,8 @@ func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 	// ------------------------------------------------------------------
 	// Ownership
 	//
-	// Read-only: doctor reports a directory another instance owns but
-	// never claims one.
+	// Read-only: doctor reports a directory that another installation owns
+	// and never claims one, which is what sync's first run would do.
 	// ------------------------------------------------------------------
 
 	if cfg != nil {
@@ -139,8 +155,9 @@ func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 	// ------------------------------------------------------------------
 	// Connectivity
 	//
-	// ReadToken checks GITBACK_TOKEN and the token file independently of
-	// config, so this still runs even if config failed to load.
+	// The token does not come from the config, so this runs even when the
+	// config failed to load. The read error is dropped on purpose: an empty
+	// token is what checkGitHubToken reports, with the advice to run init.
 	// ------------------------------------------------------------------
 
 	token, _ := config.ReadToken(paths, logger)
@@ -150,6 +167,9 @@ func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 	return report, nil
 }
 
+// checkOperatingSystem fails on anything but Linux. GitBack uses statfs, flock
+// and other Linux system calls directly, so the check names the real
+// limitation and not a symptom further on.
 func checkOperatingSystem() Check {
 
 	if runtime.GOOS != "linux" {
@@ -191,6 +211,9 @@ func checkEnvironment() []Check {
 	}
 }
 
+// checkExecutable passes when name is found on PATH. It only looks the
+// program up; it does not run it, so an installed but broken program
+// passes.
 func checkExecutable(name string, recommendation string) Check {
 
 	_, err := exec.LookPath(name)
@@ -200,9 +223,8 @@ func checkExecutable(name string, recommendation string) Check {
 		Success: err == nil,
 	}
 
-	// The advice is for a check that failed. Attaching it to a pass told
-	// every reader of `doctor --json` to "Install Git." on a machine that
-	// has it.
+	// Advice goes on a failed check only, so `doctor --json` never says
+	// "Install Git." about a machine that has it.
 	if err != nil {
 		check.Message = err.Error()
 		check.Recommendation = recommendation
@@ -211,6 +233,10 @@ func checkExecutable(name string, recommendation string) Check {
 	return check
 }
 
+// checkFile passes when path exists, of any type. It is used for the config
+// file and the token file. It does not read the file or check its contents,
+// so an empty or invalid file passes here; config validity and the GitHub
+// check are what catch those.
 func checkFile(name string, path string, recommendation string) Check {
 
 	_, err := os.Stat(path)
@@ -228,8 +254,10 @@ func checkFile(name string, path string, recommendation string) Check {
 	return check
 }
 
-// checkTokenAvailable reports whether a GitHub token is available from
-// either GITBACK_TOKEN or the token file.
+// checkTokenAvailable passes when a token is available from GITBACK_TOKEN or
+// the token file, with the environment first, the same order ReadToken uses.
+// Like checkFile it checks presence only; checkGitHubToken tests whether
+// GitHub accepts it.
 func checkTokenAvailable(tokenFile string) Check {
 
 	if strings.TrimSpace(os.Getenv("GITBACK_TOKEN")) != "" {
@@ -247,6 +275,10 @@ func checkTokenAvailable(tokenFile string) Check {
 	)
 }
 
+// checkWritableFile passes when path can be opened for appending. It is the
+// one check that writes: the open creates the file if it is missing (an empty
+// log is harmless), and nothing is written to it. The path comes from
+// logging.CurrentLogFilePath, so it is the file the logger would use today.
 func checkWritableFile(name string, path string) Check {
 
 	file, err := os.OpenFile(
@@ -272,6 +304,9 @@ func checkWritableFile(name string, path string) Check {
 	return check
 }
 
+// checkDirectory passes when path exists and is a directory. A path that
+// exists as a file gets its own message, since the usual advice, to create the
+// directory, would not work.
 func checkDirectory(name, path string) Check {
 
 	info, err := os.Stat(path)
@@ -323,6 +358,16 @@ func checkOwnership(name, dir string, paths store.Paths) Check {
 	}
 }
 
+// checkGitHubToken tests the token against GitHub and returns one or two
+// checks: "github authentication", and "github token expiration" when GitHub
+// says when the token expires.
+//
+// The authentication check calls the API as the token's own user and gives up
+// after 30 seconds, so a stalled connection is a failed check and not a hang.
+// A failure is described by ghauth.Diagnose when it recognises the error (a
+// rejected token); otherwise the raw error is shown. An empty token is a
+// failed check that says to run init. The expiry check is left out when
+// GitHub reports no expiry, which is the case for classic tokens.
 func checkGitHubToken(token string) []Check {
 
 	if token == "" {
@@ -373,6 +418,10 @@ func checkGitHubToken(token string) []Check {
 	return checks
 }
 
+// expiryCheck turns a token's expiry status into a check: failed when the
+// token has expired or expires within ghauth.WarnWindow, passed with the date
+// otherwise. The message uses ghauth.DescribeExpiry so doctor and the log word
+// it the same way.
 func expiryCheck(status ghauth.ExpiryStatus, expiresAt time.Time) Check {
 
 	const name = "github token expiration"
