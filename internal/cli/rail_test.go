@@ -188,7 +188,7 @@ func TestRail_failureAndInterruption(t *testing.T) {
 		r, buf := testRail("run", false, clock)
 		r.Header()
 
-		r.Verdict(context.Canceled, "")
+		_ = r.Verdict(context.Canceled, "")
 
 		if !strings.Contains(buf.String(), "╰─ INTERRUPTED") {
 			t.Errorf("unexpected closing line\n%s", buf.String())
@@ -200,7 +200,7 @@ func TestRail_failureAndInterruption(t *testing.T) {
 		r, buf := testRail("run", false, clock)
 		r.Header()
 
-		r.Verdict(errors.New(strings.Repeat("very long error text ", 5)), "")
+		_ = r.Verdict(errors.New(strings.Repeat("very long error text ", 5)), "")
 
 		lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 		last := lines[len(lines)-1]
@@ -219,7 +219,7 @@ func TestRail_warningsHaveNoStageBeforeHeaderOrAfterClose(t *testing.T) {
 	r.Header()
 	r.Handle(started(domain.StageSync))
 	r.Handle(domain.Event{Kind: domain.EventWarning, Text: "inside the stage"})
-	r.Verdict(nil, "ok")
+	_ = r.Verdict(nil, "ok")
 	r.Handle(domain.Event{Kind: domain.EventWarning, Text: "after the end"})
 
 	got := buf.String()
@@ -264,7 +264,7 @@ func TestRail_colourOnlyWhenAsked(t *testing.T) {
 	r, buf := testRail("sync", false, clock)
 
 	r.Header()
-	r.Verdict(nil, "ok")
+	_ = r.Verdict(nil, "ok")
 	if strings.Contains(buf.String(), "\x1b[") {
 		t.Errorf("no colour was asked for\n%q", buf.String())
 	}
@@ -272,7 +272,7 @@ func TestRail_colourOnlyWhenAsked(t *testing.T) {
 	r2, buf2 := testRail("sync", false, clock)
 	r2.color = true
 	r2.Header()
-	r2.Verdict(nil, "ok")
+	_ = r2.Verdict(nil, "ok")
 	if !strings.Contains(buf2.String(), "\x1b[1;32mOK\x1b[0m") {
 		t.Errorf("OK should be green when colour is on\n%q", buf2.String())
 	}
@@ -287,7 +287,7 @@ func TestRail_asciiFallback(t *testing.T) {
 	r.Header()
 	r.Handle(started(domain.StageSync))
 	r.Handle(finished("0 mirrors"))
-	r.Verdict(nil, "ok")
+	_ = r.Verdict(nil, "ok")
 
 	got := buf.String()
 	for _, want := range []string{"+- Sync\n", "|    0 mirrors", "\\- OK  ok"} {

@@ -5,42 +5,33 @@ on:
     branches: [main]
   pull_request:
 
-  # A new vulnerability can be published on any day, whether or not anyone
-  # pushed code. Once a week (Monday, 05:17 UTC) the vulnerability scan runs on
-  # its own, so the badge turns red when one is found. The minute is odd on
-  # purpose: GitHub is busiest at the top of the hour. The same job can also
-  # be started by hand from the Actions tab.
+  # A vulnerability can be published on any day, so the scan also runs weekly
+  # (Monday 05:17 UTC) and can be started by hand.
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
 
-# The workflow only reads the repository. Nothing here needs more.
 permissions:
   contents: read
 
-# One run per branch or pull request at a time. When a pull request gets a new
-# push, the run for the older push is cancelled, since its result no longer
-# matters. Runs on main are never cancelled, so every commit that lands there is
-# tested. The event name is in the group so the weekly scheduled run does not
-# queue behind, or replace, a run triggered by a push.
+# A new push to a pull request cancels the older run. Runs on main are never
+# cancelled, so every commit that lands there is tested. The event name is in
+# the group so the scheduled run does not share a group with a push run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
-    # The weekly run is only about vulnerabilities; the code has not changed.
+    # The weekly run only scans for vulnerabilities.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # A normal run takes a couple of minutes. Without a limit a hung job would
-    # run for GitHub's default of six hours.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # The Go version comes from go.mod, so CI and developers use one source.
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -48,8 +39,6 @@ jobs:
       - name: Formatting
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 
-      # Downloads every module and compares each with the hash recorded in
-      # go.sum, so a module that changed after it was published is caught.
       - name: Modules match go.sum
         run: |
           go mod download
@@ -63,26 +52,34 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-  # The tests, on every combination of two machine types and two Go versions:
-  #
-  #   x86-64 and arm64   Both are published as release binaries, so both are
-  #                      tested. arm64 runners are free for public repositories.
-  #   go.mod and stable  The oldest Go the module supports (the version in
-  #                      go.mod) and the newest release. The first proves the
-  #                      promise in the README; the second shows a new Go
-  #                      release that breaks something before a user finds out.
-  #
-  # The format, tidy and vet checks do not depend on either, so they run once,
-  # in `check`. A runner name is spelled out (not ubuntu-latest) so the two
-  # machine types run the same Ubuntu release.
+  lint:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # Dependabot does not update this version; bump it by hand.
+      - uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.16.0
+
+  # Both architectures are released, so both are tested. `min` is the Go
+  # version in go.mod, the oldest the module supports; `stable` is the newest
+  # release, to catch a break before users do. Runner names are explicit so
+  # both architectures use the same Ubuntu release.
   test:
     if: github.event_name != 'schedule'
     name: test (${{ matrix.runner }}, go ${{ matrix.go }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
-      # Let every combination finish, so a failure on one shows whether the
-      # others pass too.
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
@@ -92,7 +89,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The Go version comes from go.mod, so CI and developers use one source.
       - uses: actions/setup-go@v7
         if: matrix.go == 'min'
         with:
@@ -104,17 +100,15 @@ jobs:
           go-version: stable
           check-latest: true
 
-      # Some tests run these programs; without them those tests skip.
+      # Tests that need zstd skip when it is missing.
       - name: Install zstd
         run: sudo apt-get update && sudo apt-get install -y zstd
 
       - name: Test
         run: go test -race ./...
 
-  # Known vulnerabilities in the Go standard library and the modules GitBack
-  # uses, checked against the Go vulnerability database. Separate from `check`
-  # so a newly published advisory shows up as its own red mark, not as a
-  # failing test.
+  # Separate from `check` so a new advisory shows as its own red mark, not as
+  # a failing test.
   vulncheck:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -123,18 +117,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # The newest released Go, not the version go.mod names. go.mod says
-      # which Go is the minimum (for example 1.26.0, the very first release of
-      # 1.26), and that release carries every standard-library fix made since.
-      # govulncheck scans the standard library of the Go it runs with, so it
-      # must run with the latest patch release, the one a release is built with.
+      # The newest Go, not the go.mod version: govulncheck scans the standard
+      # library of the Go it runs with, and go.mod names the first release of
+      # its minor version, which lacks every later security fix.
       - uses: actions/setup-go@v7
         with:
           go-version: stable
           check-latest: true
 
-      # govulncheck is a tool dependency of this module (a `tool` line in
-      # go.mod), so its version is written down there and Dependabot proposes
-      # updates to it like any other module. The vulnerability data it checks
-      # against is always fetched live, so an older tool still sees new advisories.
+      # A `tool` dependency in go.mod, so Dependabot updates it.
       - run: go tool govulncheck ./...
