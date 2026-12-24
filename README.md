@@ -26,7 +26,7 @@ GitBack keeps a local, verified copy of your GitHub account: every repository an
 
 ## Quick start
 
-You need Linux, `git`, `tar` and `zstd`.
+You need Linux, git, tar and zstd, or use [Docker](#docker).
 
 ```bash
 # Install (Go 1.26+), or download a binary from the releases page
@@ -172,6 +172,32 @@ loginctl enable-linger "$USER"     # run even when you are logged out
 Add `SuccessExitStatus=2` to the service if a run with some failed mirrors should not count as a failure.
 
 </details>
+
+
+## Docker
+
+The image is small (Alpine with `git`, `tar` and `zstd`), runs as a non-root user and keeps everything under one volume, `/data`: the config, mirrors, snapshots, state and logs. Pin a version tag for anything unattended; GitBack is in beta and changes between releases.
+
+```bash
+mkdir -p ~/gitback
+alias gitback='docker run --rm -it --user "$(id -u):$(id -g)" -v ~/gitback:/data ghcr.io/flarexes/gitback'
+
+gitback init      # paste a GitHub token and create the config
+gitback run       # discover → sync → snapshot
+gitback health
+```
+
+Everything is now in `~/gitback` on the host. Edit `~/gitback/config.toml` with your own editor; inside the container the paths are always `/data/...`. `--user` makes the files yours instead of those of UID 10001.
+
+To schedule it, call the same command from cron, without `-it`:
+
+```cron
+0 2 * * * docker run --rm --user 1000:1000 -v /home/you/gitback:/data ghcr.io/flarexes/gitback:0.8.0 run
+```
+
+The image runs one command and exits. Scheduling stays with the host's cron or systemd timer, as above.
+
+To build the image yourself, run `docker build -t ghcr.io/flarexes/gitback .` in a checkout; the commands above then use your build.
 
 ## Your data
 

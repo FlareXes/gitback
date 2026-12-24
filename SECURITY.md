@@ -87,3 +87,7 @@ a download with either:
 gh attestation verify gitback-linux-amd64 --repo FlareXes/gitback
 sha256sum -c --ignore-missing gitback-<version>-checksums.txt
 ```
+
+The container image runs as a non-root user and holds only GitBack, `git`,
+`tar` and `zstd`. Its data lives in a mounted volume, `/data`; the image itself
+holds no token and no backups.
