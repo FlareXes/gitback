@@ -187,6 +187,8 @@ gitback run       # discover → sync → snapshot
 gitback health
 ```
 
+Create `~/gitback` yourself before the first run. If it does not exist, Docker creates it owned by root, and GitBack fails with permission denied. To repair a folder that is already root-owned: `sudo chown -R "$(id -u):$(id -g)" ~/gitback`.
+
 Everything is now in `~/gitback` on the host. Edit `~/gitback/config.toml` with your own editor; inside the container the paths are always `/data/...`. `--user` makes the files yours instead of those of UID 10001.
 
 To schedule it, call the same command from cron, without `-it`:
