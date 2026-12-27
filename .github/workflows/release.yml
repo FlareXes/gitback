@@ -41,7 +41,7 @@ jobs:
           cache: false
 
       - name: Build
-        run: make release VERSION="${TAG#v}"
+        run: make release VERSION="$TAG"
 
       - uses: actions/attest@v4
         with:
