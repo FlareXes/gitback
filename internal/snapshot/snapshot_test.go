@@ -15,12 +15,20 @@ import (
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
 // A snapshot that dies partway (here: zstd hits a full disk after writing
 // part of its output) must leave no .tar, .zst or .sha256 behind, and
 // must be reported as disk full.
-// fakeZstd puts a stand-in zstd first on PATH. Asked to compress (-c, stdin to
+// toolDirFirst makes dir the first directory GitBack looks in for git, tar and
+// zstd, until the test ends.
+func toolDirFirst(t *testing.T, dir string) {
+	t.Helper()
+	t.Cleanup(tools.SetDirs(append([]string{dir}, tools.Dirs()...)...))
+}
+
+// fakeZstd puts a stand-in zstd first among the tool directories. Asked to compress (-c, stdin to
 // stdout) it runs compress; asked to test an archive (-t) it runs test. Both
 // are shell snippets; "cat" copies, as a compressor that found nothing to
 // squeeze would.
@@ -32,12 +40,12 @@ func fakeZstd(t *testing.T, compress, test string) {
 	if err := os.WriteFile(filepath.Join(shim, "zstd"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	toolDirFirst(t, shim)
 }
 
 func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -90,7 +98,7 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 // "quarantine" must not be mistaken for the quarantine directory.
 func TestTarArgs_archivesOnlyMirrorData(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -177,7 +185,7 @@ func TestTarArgs_archivesOnlyMirrorData(t *testing.T) {
 // with --force the snapshot is made but marked partial and never prunes.
 func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -241,7 +249,7 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 // readable by their owner only, whatever the process umask says.
 func TestCreate_snapshotFilesAreOwnerOnly(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -285,7 +293,7 @@ func TestCreate_snapshotFilesAreOwnerOnly(t *testing.T) {
 // reach retention.
 func TestCreate_archiveFailingItsTestIsRejected(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -324,7 +332,7 @@ func TestCreate_archiveFailingItsTestIsRejected(t *testing.T) {
 // checksum file.
 func TestCreate_logsSizeIntegrityTestAndDigest(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -398,7 +406,7 @@ func TestCreate_logsSizeIntegrityTestAndDigest(t *testing.T) {
 // result that says it was verified.
 func TestCreate_reportsItsStage(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -472,7 +480,7 @@ func snapshotFixture(t *testing.T) (config.Config, store.Paths) {
 // the space needed at the archive's size, not that plus a full copy.
 func TestCreate_theUncompressedTarNeverTouchesTheDisk(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -502,7 +510,7 @@ func TestCreate_theUncompressedTarNeverTouchesTheDisk(t *testing.T) {
 // truncated stream. Nothing may be left behind.
 func TestCreate_tarFailingFailsTheSnapshot(t *testing.T) {
 
-	if _, err := exec.LookPath("tar"); err != nil {
+	if _, ok := tools.Lookup("tar"); !ok {
 		t.Skip("tar not installed")
 	}
 
@@ -512,7 +520,7 @@ func TestCreate_tarFailingFailsTheSnapshot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(shim, "tar"), []byte("#!/bin/sh\nhead -c 5 /dev/zero\necho 'tar: cannot read it' >&2\nexit 2\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	toolDirFirst(t, shim)
 	fakeZstd(t, "cat", "exit 0")
 
 	err := New(&cfg, paths, nil, nil).Create(context.Background(), false)
@@ -531,7 +539,7 @@ func TestCreate_tarFailingFailsTheSnapshot(t *testing.T) {
 func TestCreate_realZstdRoundTrip(t *testing.T) {
 
 	for _, tool := range []string{"tar", "zstd"} {
-		if _, err := exec.LookPath(tool); err != nil {
+		if _, ok := tools.Lookup(tool); !ok {
 			t.Skip(tool + " not installed")
 		}
 	}

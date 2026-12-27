@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/flarexes/gitback/internal/domain"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
 // exitError runs a real process that exits with the given code, so the test
@@ -61,7 +62,7 @@ func TestClassifyFsckFailure(t *testing.T) {
 	}
 }
 
-// With git missing from PATH, a healthy mirror must be left where it is,
+// With git missing, a healthy mirror must be left where it is,
 // not moved to quarantine. This is the end-to-end form of the bug: before,
 // any fsck failure meant "corrupt".
 func TestRefreshMirror_gitMissingDoesNotQuarantine(t *testing.T) {
@@ -81,7 +82,7 @@ func TestRefreshMirror_gitMissingDoesNotQuarantine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("PATH", t.TempDir()) // no git anywhere
+	t.Cleanup(tools.SetDirs(t.TempDir())) // no git anywhere
 
 	err = e.refreshMirror(context.Background(), repo)
 	if !errors.Is(err, ErrMirrorUnverifiable) {
