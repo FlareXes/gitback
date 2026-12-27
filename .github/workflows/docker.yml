@@ -1,0 +1,153 @@
+# Builds the container image. A pull request that touches the image only
+# builds and smoke-tests it. Pushing a version tag (v0.8.0) also publishes it
+# to ghcr.io/flarexes/gitback for amd64 and arm64, with a signed attestation.
+#
+# Versions, so the three places agree:
+#   git tag               v0.8.0
+#   image tag             0.8.0 and latest (Docker convention: no leading v)
+#   gitback version       v0.8.0 (the git tag, passed to the build as VERSION)
+name: docker
+
+on:
+  pull_request:
+    # Only what can change the image. Go code is covered by ci.yml.
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - go.mod
+      - go.sum
+      - .github/workflows/docker.yml
+  push:
+    tags: ["v[0-9]*"]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the older run. A tag build is never
+# cancelled, because half a published image is worse than a slow one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Builds and runs the image on both architectures. Each runner builds for its
+  # own CPU, so arm64 is tested on a real arm64 machine, not under emulation.
+  smoke:
+    if: github.event_name == 'pull_request'
+    name: smoke (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      # load: true keeps the image on the runner instead of pushing it, so the
+      # next step can run it. A runner can only run its own CPU's build, which
+      # is why this job runs once per architecture.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: gitback:test
+          build-args: VERSION=v0.0.0-test
+
+      - name: Run the image
+        run: |
+          docker run --rm gitback:test version | grep 'gitback v0.0.0-test'
+          docker run --rm gitback:test config example | grep mirror_root
+          docker run --rm --entrypoint sh gitback:test -c '
+            set -e
+            test "$(id -u)" = 10001
+            git --version
+            zstd --version
+            tar --version | grep GNU'
+
+  publish:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push the image
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+      artifact-metadata: write # record the image in GitHub
+    env:
+      # Image names must be lowercase, and github.repository is not.
+      IMAGE: ghcr.io/flarexes/gitback
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Only the last stage of the Dockerfile runs on the target CPU (apk add),
+      # and for arm64 that needs emulation. The Go build does not: it
+      # cross-compiles on the runner's own CPU.
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@v4
+
+      # The workflow's own token. It can push because of `packages: write`
+      # above, and pushing from a workflow also links the image to this repo.
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Works out the image tags, labels and annotations.
+      #
+      # tags: v0.8.0 becomes 0.8.0, and latest is added for a normal release
+      # (not for v0.8.0-rc1). GitBack is in beta and breaks things between
+      # releases, so there is no floating 0.8 tag.
+      #
+      # labels and annotations: the GitHub package page shows the description
+      # and the license. A multi-arch image needs them on the index (the tag
+      # that points to both builds), which is what the levels line does, or the
+      # page stays empty. The description may be 512 characters at most.
+      - id: meta
+        uses: docker/metadata-action@v6
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ${{ env.IMAGE }}
+          tags: type=semver,pattern={{version}}
+          labels: |
+            org.opencontainers.image.title=gitback
+            org.opencontainers.image.description=Mirror every GitHub repository and gist you own, and keep dated snapshots of them.
+            org.opencontainers.image.licenses=BSD-3-Clause
+          annotations: |
+            org.opencontainers.image.title=gitback
+            org.opencontainers.image.description=Mirror every GitHub repository and gist you own, and keep dated snapshots of them.
+            org.opencontainers.image.licenses=BSD-3-Clause
+
+      # VERSION is the git tag as it is, v0.8.0, so `gitback version` in the
+      # container prints v0.8.0. (The image tag above has no v.)
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: VERSION=${{ github.ref_name }}
+
+      # Signs a statement of what built the image, stored next to it in the
+      # registry. This is what `gh attestation verify oci://...` checks.
+      # digest is the sha256 of the pushed index, so it covers both builds.
+      - uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
