@@ -88,6 +88,12 @@ gh attestation verify gitback-linux-amd64 --repo FlareXes/gitback
 sha256sum -c --ignore-missing gitback-<version>-checksums.txt
 ```
 
-The container image runs as a non-root user and holds only GitBack, `git`,
-`tar` and `zstd`. Its data lives in a mounted volume, `/data`; the image itself
-holds no token and no backups.
+The container image at `ghcr.io/flarexes/gitback` is built by GitHub Actions
+from the same tag, for amd64 and arm64, and carries a signed build attestation
+too. It runs as a non-root user and holds only GitBack, `git`, `tar` and `zstd`.
+Its data lives in a mounted volume, `/data`; the image itself holds no token and
+no backups. Verify it with:
+
+```bash
+gh attestation verify oci://ghcr.io/flarexes/gitback:<version> --repo FlareXes/gitback
+```

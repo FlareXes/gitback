@@ -45,3 +45,13 @@ updates:
         update-types: [minor, patch]
     commit-message:
       prefix: ci
+
+  # The base images in the Dockerfile (Go for the build, Alpine for the image).
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: docker

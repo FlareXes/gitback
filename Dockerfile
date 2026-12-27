@@ -3,7 +3,7 @@
 # The build stage runs on the builder's own architecture and cross-compiles,
 # so an arm64 image is not compiled under emulation. BUILDPLATFORM is set by
 # BuildKit: it is the machine doing the build.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -20,6 +20,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
       -ldflags="-s -w -X github.com/flarexes/gitback/internal/version.Version=${VERSION}" \
       -o /out/gitback ./cmd/gitback
 
+# TODO: check whether Dependabot can update the Dockerfile to a newer alpine version.
 FROM alpine:3.24
 
 # GitBack runs git, tar and zstd. Alpine's own tar is BusyBox's; GNU tar is
