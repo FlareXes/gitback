@@ -15,6 +15,11 @@ import (
 const (
 	archiveSuffix = ".tar.zst"
 	partialMarker = ".partial"
+
+	// tempSuffix follows archiveSuffix while a snapshot is being written.
+	// Retention and health match archiveSuffix at the end of a name, so
+	// neither sees an unfinished snapshot.
+	tempSuffix = ".tmp"
 )
 
 // archiveName is the file name of a snapshot made at stamp (a
