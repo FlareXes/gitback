@@ -60,10 +60,11 @@ func TestPath_ignoresPATH(t *testing.T) {
 // searching PATH.
 func TestPath_missingProgramIsStillAbsolute(t *testing.T) {
 
-	defer SetDirs(t.TempDir())()
+	dir := t.TempDir()
+	defer SetDirs(dir)()
 
-	if got := Path("git"); got != "/usr/bin/git" {
-		t.Errorf("Path = %q, want /usr/bin/git", got)
+	if got, want := Path("git"), filepath.Join(dir, "git"); got != want {
+		t.Errorf("Path = %q, want %q", got, want)
 	}
 }
 

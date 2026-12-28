@@ -10,12 +10,9 @@ import (
 // lives on some that did not.
 var dirs = []string{"/usr/bin", "/bin"}
 
-// fallbackDir is used when the program is in none of dirs.
-const fallbackDir = "/usr/bin"
-
 // Path is the absolute path to run for name: the first match in the allowed
-// directories. If there is none, it is still an absolute path (in
-// /usr/bin), so running it fails with "no such file" instead of falling back
+// directories. If there is none, it is still an absolute path (in the first
+// directory), so running it fails with "no such file" instead of falling back
 // to a PATH search.
 func Path(name string) string {
 
@@ -23,7 +20,7 @@ func Path(name string) string {
 		return path
 	}
 
-	return filepath.Join(fallbackDir, name)
+	return filepath.Join(dirs[0], name)
 }
 
 // Lookup finds name, a regular file with an execute bit, in the allowed
