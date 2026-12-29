@@ -16,7 +16,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The release job below starts only if the tests pass on both architectures.
+  # The tests have their own job, so they run without write access.
+  test:
+    name: test (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      # Tests that need zstd skip when it is missing.
+      - name: Install zstd
+        run: sudo apt-get update && sudo apt-get install -y zstd
+
+      - name: Test
+        run: go test -race ./...
+
   release:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

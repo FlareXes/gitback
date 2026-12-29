@@ -32,8 +32,8 @@ concurrency:
 jobs:
   # Builds and runs the image on both architectures. Each runner builds for its
   # own CPU, so arm64 is tested on a real arm64 machine, not under emulation.
+  # It runs on pull requests, and again before an image is published.
   smoke:
-    if: github.event_name == 'pull_request'
     name: smoke (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -70,6 +70,7 @@ jobs:
             tar --version | grep GNU'
 
   publish:
+    needs: smoke
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
