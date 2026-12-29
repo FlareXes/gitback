@@ -18,9 +18,14 @@
 version: 2
 
 updates:
-  # Go modules, including tool dependencies such as govulncheck.
+  # Go modules. go.mod marks tool dependencies such as govulncheck as
+  # indirect, and version updates skip those unless they are allowed by name.
   - package-ecosystem: gomod
     directory: /
+    allow:
+      - dependency-type: direct
+      - dependency-name: golang.org/x/vuln
+        dependency-type: all
     schedule:
       interval: weekly
     cooldown:

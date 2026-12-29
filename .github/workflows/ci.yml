@@ -125,5 +125,6 @@ jobs:
           go-version: stable
           check-latest: true
 
-      # A `tool` dependency in go.mod, so Dependabot updates it.
+      # A `tool` dependency in go.mod; dependabot.yml allows it by name so it
+      # gets updates.
       - run: go tool govulncheck ./...
