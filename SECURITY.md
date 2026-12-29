@@ -80,8 +80,10 @@ CI runs `go vet`, `golangci-lint`, the tests with the race detector and
 `govulncheck`. Dependabot proposes updates to Go modules and workflow actions.
 Release binaries are built by GitHub Actions from the tagged commit with
 `-trimpath` and without cgo. Each comes with a signed build attestation and a
-`sha256sum`-format checksum file, and published releases are immutable. Verify
-a download with either:
+`sha256sum`-format checksum file, and published releases are immutable. The
+attestation is also attached to the release as `gitback-<version>.intoto.jsonl`;
+add `--bundle` with that file to `gh attestation verify` to check against it.
+Verify a download with either:
 
 ```bash
 gh attestation verify gitback-linux-amd64 --repo FlareXes/gitback

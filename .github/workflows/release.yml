@@ -85,9 +85,17 @@ jobs:
         run: make release VERSION="$TAG"
 
       - name: Sign the binaries (Sigstore attestation)
+        id: attest
         uses: actions/attest@v4
         with:
           subject-path: ${{ env.DIST }}/gitback-linux-*
+
+      # Attach the signed attestation to the release too, so a download can be
+      # checked against a file from the release page.
+      - name: Add the provenance file to the release files
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE" "$DIST/gitback-$TAG.intoto.jsonl"
 
       # A draft is invisible until published. Publishing by hand, after the
       # notes are written, is what makes the files immutable.
