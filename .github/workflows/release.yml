@@ -1,5 +1,6 @@
 # Runs when a version tag (v0.8.0) is pushed. It leaves a draft release with
 # the binaries attached; write the notes on GitHub and publish it from there.
+# Publishing it also publishes the container image (docker.yml).
 name: release
 
 on:

@@ -1,6 +1,6 @@
 # Builds the container image. A pull request that touches the image only
-# builds and smoke-tests it. Pushing a version tag (v0.8.0) also publishes it
-# to ghcr.io/flarexes/gitback for amd64 and arm64, with a signed attestation.
+# builds and smoke-tests it. Publishing a GitHub release (v0.8.0) also publishes
+# it to ghcr.io/flarexes/gitback for amd64 and arm64, with a signed attestation.
 #
 # Versions, so the three places agree:
 #   git tag               v0.8.0
@@ -17,13 +17,13 @@ on:
       - go.mod
       - go.sum
       - .github/workflows/docker.yml
-  push:
-    tags: ["v[0-9]*"]
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels the older run. A tag build is never
+# A new push to a pull request cancels the older run. A release build is never
 # cancelled, because half a published image is worse than a slow one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -70,7 +70,7 @@ jobs:
             tar --version | grep GNU'
 
   publish:
-    if: github.event_name == 'push'
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
