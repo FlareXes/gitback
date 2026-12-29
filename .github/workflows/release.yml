@@ -61,7 +61,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       DIST: /tmp/gitback/gitback-release
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0 # all history, so the tag can be compared with main
@@ -73,7 +74,8 @@ jobs:
             { echo "::error::$TAG is not on main"; exit 1; }
 
       # The newest Go, so the binaries carry every standard-library fix.
-      - uses: actions/setup-go@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
           go-version: stable
           check-latest: true
@@ -82,7 +84,8 @@ jobs:
       - name: Build
         run: make release VERSION="$TAG"
 
-      - uses: actions/attest@v4
+      - name: Sign the binaries (Sigstore attestation)
+        uses: actions/attest@v4
         with:
           subject-path: ${{ env.DIST }}/gitback-linux-*
 
