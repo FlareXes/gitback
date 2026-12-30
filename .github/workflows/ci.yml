@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -65,15 +65,15 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
       # Dependabot does not update this version; bump it by hand.
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v10.0.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.16.0
+          version: latest
 
   # Both architectures are released, so both are tested. `min` is the Go
   # version in go.mod, the oldest the module supports; `stable` is the newest
@@ -96,13 +96,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go (go.mod version)
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.go == 'min'
         with:
           go-version-file: go.mod
 
       - name: Set up Go (stable)
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.go == 'stable'
         with:
           go-version: stable
@@ -130,7 +130,7 @@ jobs:
       # library of the Go it runs with, and go.mod names the first release of
       # its minor version, which lacks every later security fix.
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           check-latest: true
