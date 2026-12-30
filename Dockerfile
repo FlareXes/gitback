@@ -21,7 +21,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
       -o /out/gitback ./cmd/gitback
 
 # TODO: check whether Dependabot can update the Dockerfile to a newer alpine version.
-FROM alpine:3.24
+FROM alpine:3.25
 
 # GitBack runs git, tar and zstd. Alpine's own tar is BusyBox's; GNU tar is
 # the one GitBack is tested with. tzdata is what makes -e TZ=... work, so
