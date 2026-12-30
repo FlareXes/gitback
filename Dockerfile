@@ -20,7 +20,6 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
       -ldflags="-s -w -X github.com/flarexes/gitback/internal/version.Version=${VERSION}" \
       -o /out/gitback ./cmd/gitback
 
-# TODO: check whether Dependabot can update the Dockerfile to a newer alpine version.
 FROM alpine:3.25
 
 # GitBack runs git, tar and zstd. Alpine's own tar is BusyBox's; GNU tar is
