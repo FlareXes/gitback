@@ -1,6 +1,6 @@
 # Builds the container image. A pull request that touches the image only
-# builds and smoke-tests it. Pushing a version tag (v0.8.0) also publishes it
-# to ghcr.io/flarexes/gitback for amd64 and arm64, with a signed attestation.
+# builds and smoke-tests it. Publishing a GitHub release (v0.8.0) also publishes
+# it to ghcr.io/flarexes/gitback for amd64 and arm64, with a signed attestation.
 #
 # Versions, so the three places agree:
 #   git tag               v0.8.0
@@ -17,13 +17,13 @@ on:
       - go.mod
       - go.sum
       - .github/workflows/docker.yml
-  push:
-    tags: ["v[0-9]*"]
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels the older run. A tag build is never
+# A new push to a pull request cancels the older run. A release build is never
 # cancelled, because half a published image is worse than a slow one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -32,8 +32,8 @@ concurrency:
 jobs:
   # Builds and runs the image on both architectures. Each runner builds for its
   # own CPU, so arm64 is tested on a real arm64 machine, not under emulation.
+  # It runs on pull requests, and again before an image is published.
   smoke:
-    if: github.event_name == 'pull_request'
     name: smoke (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -42,16 +42,19 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
 
       # load: true keeps the image on the runner instead of pushing it, so the
       # next step can run it. A runner can only run its own CPU's build, which
       # is why this job runs once per architecture.
-      - uses: docker/build-push-action@v7
+      - name: Build the image
+        uses: docker/build-push-action@v7
         with:
           context: .
           load: true
@@ -70,7 +73,8 @@ jobs:
             tar --version | grep GNU'
 
   publish:
-    if: github.event_name == 'push'
+    needs: smoke
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -83,22 +87,26 @@ jobs:
       # Image names must be lowercase, and github.repository is not.
       IMAGE: ghcr.io/flarexes/gitback
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       # Only the last stage of the Dockerfile runs on the target CPU (apk add),
       # and for arm64 that needs emulation. The Go build does not: it
       # cross-compiles on the runner's own CPU.
-      - uses: docker/setup-qemu-action@v4
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
 
-      - uses: docker/setup-buildx-action@v4
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
 
       # The workflow's own token. It can push because of `packages: write`
       # above, and pushing from a workflow also links the image to this repo.
-      - uses: docker/login-action@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -114,7 +122,8 @@ jobs:
       # and the license. A multi-arch image needs them on the index (the tag
       # that points to both builds), which is what the levels line does, or the
       # page stays empty. The description may be 512 characters at most.
-      - id: meta
+      - name: Image tags and labels
+        id: meta
         uses: docker/metadata-action@v6
         env:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
@@ -132,7 +141,8 @@ jobs:
 
       # VERSION is the git tag as it is, v0.8.0, so `gitback version` in the
       # container prints v0.8.0. (The image tag above has no v.)
-      - id: build
+      - name: Build and push the image
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -146,7 +156,8 @@ jobs:
       # Signs a statement of what built the image, stored next to it in the
       # registry. This is what `gh attestation verify oci://...` checks.
       # digest is the sha256 of the pushed index, so it covers both builds.
-      - uses: actions/attest@v4
+      - name: Sign the image (Sigstore attestation)
+        uses: actions/attest@v4
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}

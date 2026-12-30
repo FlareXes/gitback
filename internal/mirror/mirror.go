@@ -14,6 +14,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
 // reportChange tells the person that a mirror got new data.
@@ -245,7 +246,7 @@ func (e *Engine) refsFingerprint(ctx context.Context, target string) string {
 	// The copy keeps gitSafetyArgs from being modified by append.
 	cmd := exec.CommandContext(
 		ctx,
-		"git",
+		tools.Path("git"),
 		append(append([]string{}, gitSafetyArgs...), "-C", target, "for-each-ref", "--format=%(objectname) %(refname)")...,
 	)
 	cmd.Env = e.isolatedGitEnv()

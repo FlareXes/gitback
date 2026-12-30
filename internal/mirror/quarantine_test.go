@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/domain"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
 // testRepo is the repo most tests sync. Its mirror path is
@@ -64,7 +65,7 @@ func newSyncEngine(t *testing.T, remote string) *Engine {
 func makeRemote(t *testing.T) string {
 	t.Helper()
 
-	if _, err := exec.LookPath("git"); err != nil {
+	if _, ok := tools.Lookup("git"); !ok {
 		t.Skip("git not installed")
 	}
 

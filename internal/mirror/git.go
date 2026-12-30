@@ -10,6 +10,7 @@ import (
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
 // ErrGitTimeout means a git command ran longer than sync.git_timeout_minutes
@@ -72,7 +73,7 @@ func (e *Engine) runGit(ctx context.Context, repo domain.Repo, env []string, arg
 
 		cmd := exec.CommandContext(
 			attemptCtx,
-			"git",
+			tools.Path("git"),
 			append(append([]string{}, gitSafetyArgs...), args...)...,
 		)
 		cmd.Env = env

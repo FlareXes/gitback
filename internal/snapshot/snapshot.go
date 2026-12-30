@@ -17,6 +17,7 @@ import (
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
 // Engine creates snapshots. It holds the configuration, the paths and the
@@ -53,10 +54,11 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 //  1. Check that tar and zstd are installed.
 //  2. Check that the last sync left no failed mirror (verifyMirrors).
 //  3. Choose the file name from the current time, and refuse if it exists.
-//  4. Stream tar into zstd to write the archive (writeArchive).
-//  5. Test the archive with `zstd -t`.
+//  4. Stream tar into zstd to write <name>.tmp (writeArchive).
+//  5. Test it with `zstd -t`.
 //  6. Write the checksum file.
-//  7. Apply retention (not for partial snapshots).
+//  7. Rename <name>.tmp to <name>, so <name> only ever holds a whole snapshot.
+//  8. Apply retention (not for partial snapshots).
 //
 // If some mirrors failed their last sync, step 2 stops the run unless force
 // is set. A forced snapshot is named <time>.partial.tar.zst, is still tested
@@ -64,8 +66,9 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 // succeeds, so the caller can report it without calling it a failure.
 //
 // A full disk shows up as a failure of tar or zstd and is reported as such.
-// On any failure the half-written archive and checksum are removed. Create
-// holds no lock of its own; the caller holds the run lock.
+// On any failure the temporary file and checksum are removed. A killed process
+// cannot do that, so the next Create removes what it left. Create holds no
+// lock of its own; the caller holds the run lock.
 func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	start := time.Now()
@@ -77,6 +80,9 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 		return err
 	}
+
+	// Before writing: a leftover can be as large as a snapshot.
+	removeLeftovers(e.cfg.Snapshot.OutputDirectory)
 
 	// partial is set when some mirrors are failing and force went ahead
 	// anyway. Such a snapshot is still worth having, because a failing mirror
@@ -113,6 +119,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, archiveName(timestamp, partial))
 	checksumFile := archiveFile + ".sha256"
+	tempFile := archiveFile + tempSuffix
 
 	// Two snapshots in the same second would share a name. Refuse here;
 	// writeArchive also creates the file exclusively, for a race after this
@@ -130,14 +137,13 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		return errMsg
 	}
 
-	// Until the checksum is written the snapshot is unfinished. This cleanup
-	// is set up before the first byte so that a failure in any later step
-	// (tar, zstd, the test, the checksum, Ctrl+C) leaves no half-made file
-	// behind. That matters most on a full disk.
-	completed := false
+	// Until the rename below, the snapshot is unfinished. This cleanup is set
+	// up before the first byte so that a failure in any step (tar, zstd, the
+	// test, the checksum, Ctrl+C) leaves nothing behind.
+	published := false
 	defer func() {
-		if !completed {
-			_ = os.Remove(archiveFile)
+		if !published {
+			_ = os.Remove(tempFile)
 			_ = os.Remove(checksumFile)
 		}
 	}()
@@ -149,11 +155,11 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 
 	e.progress.Working("creating archive")
 
-	if err := e.writeArchive(ctx, archiveFile); err != nil {
+	if err := e.writeArchive(ctx, tempFile); err != nil {
 		return err
 	}
 
-	archiveSize := fileSize(archiveFile)
+	archiveSize := fileSize(tempFile)
 
 	e.logger.Emit(
 		logging.Events.Snapshot.ArchiveCompleted,
@@ -167,7 +173,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 	// because this one exists.
 	testStarted := time.Now()
 
-	if err := e.testArchive(ctx, archiveFile); err != nil {
+	if err := e.testArchive(ctx, tempFile); err != nil {
 		return err
 	}
 
@@ -177,13 +183,11 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		logging.WithDetails(map[string]any{"archive": archiveFile}),
 	)
 
-	// The checksum file is written last, so its presence also tells anything
-	// watching the directory that the archive is finished.
 	e.logger.Emit(logging.Events.Snapshot.ChecksumStarted)
 
 	e.progress.Working("generating checksum")
 
-	digest, err := e.sha256(archiveFile, checksumFile)
+	digest, err := e.sha256(tempFile, filepath.Base(archiveFile), checksumFile)
 	if err != nil {
 		return err
 	}
@@ -196,9 +200,21 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		}),
 	)
 
+	// Publish. The checksum is already in place, so an archive is never seen
+	// without one.
+	if err := os.Rename(tempFile, archiveFile); err != nil {
+		return err
+	}
+
 	// From here the snapshot is good and must not be removed, whatever
-	// retention does.
-	completed = true
+	// happens next.
+	published = true
+
+	// Before retention: older snapshots are only deleted once this one is
+	// certain to survive a power cut.
+	if err := store.SyncDir(e.cfg.Snapshot.OutputDirectory); err != nil {
+		return err
+	}
 
 	// A partial snapshot never prunes: deleting good snapshots to make room
 	// for an incomplete one would be the wrong trade.
@@ -265,9 +281,9 @@ func (e *Engine) verifyDependencies() error {
 
 	for _, binary := range required {
 
-		if _, err := exec.LookPath(binary); err != nil {
+		if _, ok := tools.Lookup(binary); !ok {
 
-			return fmt.Errorf("%s not found in PATH", binary)
+			return fmt.Errorf("%s not found in %s", binary, strings.Join(tools.Dirs(), " or "))
 		}
 	}
 
@@ -409,10 +425,38 @@ func (e *Engine) tarArgs() ([]string, error) {
 	return args, nil
 }
 
+// removeLeftovers deletes the temporary files of snapshots that were killed
+// partway, with any checksum written for them. No other snapshot can be using
+// them: the caller holds the run lock and owns the directory. It is best
+// effort, so failures are ignored.
+func removeLeftovers(dir string) {
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+
+		name, ok := strings.CutSuffix(entry.Name(), tempSuffix)
+		if !ok || !strings.HasSuffix(name, archiveSuffix) {
+			continue
+		}
+
+		archive := filepath.Join(dir, name)
+		_ = os.Remove(archive + tempSuffix)
+
+		// Killed between the checksum and the rename.
+		if _, err := os.Stat(archive); errors.Is(err, os.ErrNotExist) {
+			_ = os.Remove(archive + ".sha256")
+		}
+	}
+}
+
 // writeArchive runs tar and pipes its output into zstd, which writes
 // archiveFile. The file is created here, owner-only and never over an
-// existing file, so the archive is not readable by other users and a file
-// that appeared after Create's name check is not overwritten.
+// existing file, so the archive is not readable by other users. It is flushed
+// to disk before returning.
 //
 // Both programs' results matter. If zstd fails, tar then dies on the broken
 // pipe, so zstd's error is the real cause and is reported first. If tar
@@ -442,13 +486,13 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 
 	var tarOut, zstdOut bytes.Buffer
 
-	tar := exec.CommandContext(ctx, "tar", args...)
+	tar := exec.CommandContext(ctx, tools.Path("tar"), args...)
 	tar.Stdout = pipeWrite
 	tar.Stderr = &tarOut
 
 	// -T2: two threads. -q: no progress output. -c: write to stdout, which
 	// is the archive file. The final "-" reads the archive from stdin.
-	zstd := exec.CommandContext(ctx, "zstd", "-T2", "-q", "-c", "-")
+	zstd := exec.CommandContext(ctx, tools.Path("zstd"), "-T2", "-q", "-c", "-")
 	zstd.Stdin = pipeRead
 	zstd.Stdout = out
 	zstd.Stderr = &zstdOut
@@ -493,7 +537,12 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 		return fmt.Errorf("tar failed: %s", strings.TrimSpace(tarOut.String()))
 	}
 
-	return nil
+	// Without this a power cut could leave the final name on an empty file.
+	if err := out.Sync(); err != nil {
+		return fmt.Errorf("sync archive: %w", err)
+	}
+
+	return out.Close()
 }
 
 // testArchive runs `zstd -t`, which decompresses the archive to nowhere and
@@ -501,7 +550,7 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 // not at restore time.
 func (e *Engine) testArchive(ctx context.Context, archiveFile string) error {
 
-	out, err := exec.CommandContext(ctx, "zstd", "-t", "-q", archiveFile).CombinedOutput()
+	out, err := exec.CommandContext(ctx, tools.Path("zstd"), "-t", "-q", archiveFile).CombinedOutput()
 	if err != nil {
 
 		if ctx.Err() != nil {
@@ -526,10 +575,10 @@ func fileSize(path string) int64 {
 
 // sha256 hashes the file input, writes the digest to the file output in the
 // format `sha256sum -c` reads, and returns the digest as hex. The line is
-// the digest, two spaces, then the bare file name of input, so the check
-// works when run from the snapshot directory. The checksum file is
-// owner-only (0600), like the archive.
-func (e *Engine) sha256(input string, output string) (string, error) {
+// the digest, two spaces, then name (the archive's final file name, not the
+// temporary one being hashed), so the check works when run from the snapshot
+// directory. The checksum file is owner-only (0600), like the archive.
+func (e *Engine) sha256(input, name, output string) (string, error) {
 
 	file, err := os.Open(input)
 	if err != nil {
@@ -546,9 +595,11 @@ func (e *Engine) sha256(input string, output string) (string, error) {
 
 	digest := fmt.Sprintf("%x", hash.Sum(nil))
 
-	line := fmt.Sprintf("%s  %s\n", digest, filepath.Base(input))
-
-	if err := os.WriteFile(output, []byte(line), 0600); err != nil {
+	err = store.AtomicWriteFile(output, 0o600, func(w io.Writer) error {
+		_, err := fmt.Fprintf(w, "%s  %s\n", digest, name)
+		return err
+	})
+	if err != nil {
 		return "", err
 	}
 

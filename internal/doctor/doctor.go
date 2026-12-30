@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/flarexes/gitback/internal/ghauth"
 	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/store"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
 // Generate runs every diagnostic it can with whatever is on disk and returns
@@ -23,7 +23,8 @@ import (
 // wrong in one run.
 //
 // The checks are in five groups, in this order:
-//  1. Environment: the operating system, and git, tar and zstd on PATH.
+//  1. Environment: the operating system, and git, tar and zstd in
+//     the system directories GitBack runs them from.
 //  2. Configuration: whether the file exists and whether it loads and
 //     validates.
 //  3. Filesystem: the token, today's log file and the state directory, which
@@ -211,23 +212,25 @@ func checkEnvironment() []Check {
 	}
 }
 
-// checkExecutable passes when name is found on PATH. It only looks the
-// program up; it does not run it, so an installed but broken program
-// passes.
+// checkExecutable passes when name is in one of the directories GitBack runs
+// programs from (see package tools). It only looks the program up; it does
+// not run it, so an installed but broken program passes.
 func checkExecutable(name string, recommendation string) Check {
 
-	_, err := exec.LookPath(name)
+	path, found := tools.Lookup(name)
 
 	check := Check{
 		Name:    name,
-		Success: err == nil,
+		Success: found,
 	}
 
 	// Advice goes on a failed check only, so `doctor --json` never says
 	// "Install Git." about a machine that has it.
-	if err != nil {
-		check.Message = err.Error()
+	if !found {
+		check.Message = fmt.Sprintf("%s not found in %s", name, strings.Join(tools.Dirs(), " or "))
 		check.Recommendation = recommendation
+	} else {
+		check.Message = path
 	}
 
 	return check

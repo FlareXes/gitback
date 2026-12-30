@@ -28,11 +28,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -57,16 +59,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
       # Dependabot does not update this version; bump it by hand.
-      - uses: golangci/golangci-lint-action@v10.0.0
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.16.0
 
@@ -85,16 +90,19 @@ jobs:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
         go: [min, stable]
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - name: Set up Go (go.mod version)
+        uses: actions/setup-go@v7
         if: matrix.go == 'min'
         with:
           go-version-file: go.mod
 
-      - uses: actions/setup-go@v7
+      - name: Set up Go (stable)
+        uses: actions/setup-go@v7
         if: matrix.go == 'stable'
         with:
           go-version: stable
@@ -113,17 +121,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       # The newest Go, not the go.mod version: govulncheck scans the standard
       # library of the Go it runs with, and go.mod names the first release of
       # its minor version, which lacks every later security fix.
-      - uses: actions/setup-go@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
           go-version: stable
           check-latest: true
 
-      # A `tool` dependency in go.mod, so Dependabot updates it.
-      - run: go tool govulncheck ./...
+      # A `tool` dependency in go.mod; dependabot.yml allows it by name so it
+      # gets updates.
+      - name: Run govulncheck
+        run: go tool govulncheck ./...

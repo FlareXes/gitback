@@ -1,5 +1,6 @@
 # Runs when a version tag (v0.8.0) is pushed. It leaves a draft release with
 # the binaries attached; write the notes on GitHub and publish it from there.
+# Publishing it also publishes the container image (docker.yml).
 name: release
 
 on:
@@ -15,7 +16,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The release job below starts only if the tests pass on both architectures.
+  # The tests have their own job, so they run without write access.
+  test:
+    name: test (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      # Tests that need zstd skip when it is missing.
+      - name: Install zstd
+        run: sudo apt-get update && sudo apt-get install -y zstd
+
+      - name: Test
+        run: go test -race ./...
+
   release:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -29,12 +61,21 @@ jobs:
       GH_REPO: ${{ github.repository }}
       DIST: /tmp/gitback/gitback-release
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0 # all history, so the tag can be compared with main
+
+      # A tag can point at any commit, also one that was never merged.
+      - name: Check the tag is on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main ||
+            { echo "::error::$TAG is not on main"; exit 1; }
 
       # The newest Go, so the binaries carry every standard-library fix.
-      - uses: actions/setup-go@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
           go-version: stable
           check-latest: true
@@ -43,9 +84,18 @@ jobs:
       - name: Build
         run: make release VERSION="$TAG"
 
-      - uses: actions/attest@v4
+      - name: Sign the binaries (Sigstore attestation)
+        id: attest
+        uses: actions/attest@v4
         with:
           subject-path: ${{ env.DIST }}/gitback-linux-*
+
+      # Attach the signed attestation to the release too, so a download can be
+      # checked against a file from the release page.
+      - name: Add the provenance file to the release files
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE" "$DIST/gitback-$TAG.intoto.jsonl"
 
       # A draft is invisible until published. Publishing by hand, after the
       # notes are written, is what makes the files immutable.

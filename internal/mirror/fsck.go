@@ -9,6 +9,7 @@ import (
 
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
 // ErrMirrorCorrupt means git fsck ran, examined the mirror and found it
@@ -104,7 +105,7 @@ func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 	// not corruption, so they are not reported.
 	fsck := exec.CommandContext(
 		ctx,
-		"git",
+		tools.Path("git"),
 		append(append([]string{}, gitSafetyArgs...), "-C", target, "fsck", "--no-dangling")...,
 	)
 	fsck.Env = e.isolatedGitEnv()

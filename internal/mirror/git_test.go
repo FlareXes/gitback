@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/flarexes/gitback/internal/domain"
+	"github.com/flarexes/gitback/internal/tools"
 )
 
-// putFakeGit puts a `git` that runs script first on PATH for this test.
+// putFakeGit puts a `git` that runs script first among the tool directories for
+// this test.
 func putFakeGit(t *testing.T, script string) {
 	t.Helper()
 
@@ -20,7 +22,7 @@ func putFakeGit(t *testing.T, script string) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Cleanup(tools.SetDirs(append([]string{dir}, tools.Dirs()...)...))
 }
 
 func TestRunGit_hungCommandTimesOutOnceAndIsNotACancellation(t *testing.T) {

@@ -5,7 +5,8 @@
 // Create runs four steps: verify the mirrors, write the archive (tar piped
 // into zstd, so the uncompressed tar never exists on disk), write the
 // checksum, then apply the retention policy (delete all but the newest N
-// snapshots, when N is set). Unless forced, it refuses
+// snapshots, when N is set). The archive is written as <name>.tmp and renamed
+// when it is whole, tested and checksummed. Unless forced, it refuses
 // to snapshot while mirrors are failing, because a snapshot of broken
 // mirrors looks like a backup and is not one.
 //

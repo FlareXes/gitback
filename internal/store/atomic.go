@@ -101,22 +101,27 @@ func AtomicWriteFile(
 		)
 	}
 
-	// A rename is only a change to the directory, so sync the directory too,
-	// or a power cut could still bring the old file back.
-	dirHandle, err := os.Open(dir)
+	return SyncDir(dir)
+}
+
+// SyncDir flushes a directory to disk. A rename is only a change to the
+// directory, so without this a power cut could still undo it.
+func SyncDir(dir string) error {
+
+	handle, err := os.Open(dir)
 	if err != nil {
 		return fmt.Errorf(
-			"open parent directory: %w",
+			"open directory: %w",
 			err,
 		)
 	}
 
-	defer dirHandle.Close()
+	defer handle.Close()
 
-	if err := dirHandle.Sync(); err != nil {
+	if err := handle.Sync(); err != nil {
 
 		return fmt.Errorf(
-			"sync parent directory: %w",
+			"sync directory: %w",
 			err,
 		)
 	}
