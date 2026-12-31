@@ -37,6 +37,7 @@ func TestIsolatedGitEnv(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "ext")
 	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
 	t.Setenv("GIT_SSL_CAINFO", "/etc/corp-ca.pem")
+	t.Setenv("LC_ALL", "de_DE.UTF-8")
 
 	e := newSyncEngine(t, "")
 	e.protocols = "https" // the production value
@@ -55,6 +56,7 @@ func TestIsolatedGitEnv(t *testing.T) {
 		"HTTPS_PROXY":         "http://proxy.example:3128", // transport settings survive
 		"GIT_SSL_CAINFO":      "/etc/corp-ca.pem",
 		"GIT_CONFIG_NOSYSTEM": "1",
+		"LC_ALL":              "C", // failures are classified by git's English text
 	} {
 		got, n := envValue(env, key)
 		if n != 1 || got != want {

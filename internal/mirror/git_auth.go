@@ -139,6 +139,10 @@ var inheritedGitVars = []string{
 // rule could send a clone somewhere else. So git's global and system
 // configuration are switched off and the variables in inheritedGitVars are
 // dropped.
+//
+// The locale is fixed too: gitRules and environmentMarkers decide what a
+// failure means from git's English text, which git translates when the
+// person's locale asks for it.
 func (e *Engine) isolatedGitEnv() []string {
 
 	var env []string
@@ -149,7 +153,10 @@ func (e *Engine) isolatedGitEnv() []string {
 		}
 	}
 
+	env = filterEnv(env, "LC_ALL")
+
 	return append(env,
+		"LC_ALL=C", // overrides LANG, LANGUAGE and every other LC_*
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_CONFIG_NOSYSTEM=1", // for git older than 2.32, which ignores GIT_CONFIG_SYSTEM
