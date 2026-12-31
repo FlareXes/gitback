@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/flarexes/gitback/internal/logging"
 	"github.com/flarexes/gitback/internal/tools"
 )
 
@@ -179,5 +180,54 @@ func TestFsckMirror_worksWithoutTheRuleList(t *testing.T) {
 	}
 	if len(e.fsckRules) != 0 {
 		t.Errorf("fsckRules = %q, want none", e.fsckRules)
+	}
+}
+
+// A mirror that passes only because format rules are warnings must leave a
+// trace in the log; one with nothing to report must not.
+func TestFsckMirror_logsWarningsOfAPassingCheck(t *testing.T) {
+
+	tests := []struct {
+		name   string
+		remote func(*testing.T) string
+		want   bool
+	}{
+		{"malformed history", makeMalformedRemote, true},
+		{"clean history", makeRemote, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newSyncEngine(t, tt.remote(t))
+
+			logDir := t.TempDir()
+			logger, err := logging.New(logDir, t.TempDir(), 1, 30)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.logger = logger
+
+			if err := e.cloneMirror(context.Background(), testRepo); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.fsckMirror(context.Background(), testRepo); err != nil {
+				t.Fatal(err)
+			}
+			logger.Close()
+
+			var log strings.Builder
+			files, _ := filepath.Glob(filepath.Join(logDir, "*"))
+			for _, file := range files {
+				data, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				log.Write(data)
+			}
+
+			if got := strings.Contains(log.String(), `"event":"mirror.fsck_warnings"`); got != tt.want {
+				t.Errorf("fsck_warnings logged = %v, want %v\n%s", got, tt.want, log.String())
+			}
+		})
 	}
 }

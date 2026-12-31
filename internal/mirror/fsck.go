@@ -78,6 +78,21 @@ func classifyFsckFailure(err error, output string) error {
 	return fmt.Errorf("%w: %s", ErrMirrorCorrupt, detail)
 }
 
+// fsckWarnings returns the warnings in the output of a `git fsck` that
+// passed. They only go to the log: whether the mirror is intact is decided by
+// fsck's result, never by this text.
+func fsckWarnings(output string) []string {
+
+	var warnings []string
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "warning") {
+			warnings = append(warnings, line)
+		}
+	}
+
+	return warnings
+}
+
 // fsckMirror checks the integrity of repo's mirror by running `git fsck`
 // against it, under the same per-command timeout as other git calls. It
 // returns:
@@ -153,6 +168,17 @@ func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 		)
 
 		return verdict
+	}
+
+	if warnings := fsckWarnings(string(output)); len(warnings) > 0 {
+		e.logger.Emit(
+			logging.Events.Mirror.FsckWarnings,
+			logging.WithRepo(repo),
+			logging.WithDetails(map[string]any{
+				"count": len(warnings),
+				"first": warnings[0],
+			}),
+		)
 	}
 
 	e.fsck.passed(repo.Key(), e.now())
