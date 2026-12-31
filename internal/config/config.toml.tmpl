@@ -25,7 +25,8 @@ affiliation = {{ list .V.GitHub.Affiliation }}
 [storage]
 
 # Directory that holds the bare mirrors. Give it a directory of its own.
-# Existing mirrors are not moved if you change this.
+# If you change this, create the new directory yourself. Existing mirrors are
+# not moved.
 # Values:  an absolute path ("~" is not expanded)
 # Default: <data dir>/mirrors
 mirror_root = {{ q .V.Storage.MirrorRoot }}
@@ -34,7 +35,8 @@ mirror_root = {{ q .V.Storage.MirrorRoot }}
 [snapshot]
 
 # Directory that holds snapshot archives (.tar.zst). Must not be inside
-# mirror_root, nor the other way round.
+# mirror_root, nor the other way round. If you change this, create the new
+# directory yourself. Existing snapshots are not moved.
 # Values:  an absolute path ("~" is not expanded)
 # Default: <data dir>/snapshots
 output_directory = {{ q .V.Snapshot.OutputDirectory }}
