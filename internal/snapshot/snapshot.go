@@ -437,7 +437,10 @@ func removeLeftovers(dir string) {
 	for _, entry := range entries {
 
 		name, ok := strings.CutSuffix(entry.Name(), tempSuffix)
-		if !ok || !strings.HasSuffix(name, archiveSuffix) {
+		if !ok {
+			continue
+		}
+		if _, _, ours := domain.ParseSnapshotName(name); !ours {
 			continue
 		}
 

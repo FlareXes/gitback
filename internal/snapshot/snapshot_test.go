@@ -233,7 +233,7 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 	var partials int
 	entries, _ := os.ReadDir(cfg.Snapshot.OutputDirectory)
 	for _, e := range entries {
-		if isPartial(e.Name()) && strings.HasSuffix(e.Name(), archiveSuffix) {
+		if _, partial, _ := domain.ParseSnapshotName(e.Name()); partial {
 			partials++
 		}
 	}
@@ -501,7 +501,7 @@ func TestCreate_theUncompressedTarNeverTouchesTheDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := strings.Fields(string(data))
-	if len(names) != 1 || !strings.HasSuffix(names[0], archiveSuffix+tempSuffix) {
+	if len(names) != 1 || !strings.HasSuffix(names[0], ".tar.zst"+tempSuffix) {
 		t.Errorf("while zstd ran the snapshot directory held %v, want only the archive being written", names)
 	}
 }
@@ -608,6 +608,8 @@ func TestCreate_removesLeftoversOfAKilledRun(t *testing.T) {
 	write(leftover + ".tmp")
 	write(leftover + ".sha256")
 	write("notes.tmp") // not ours
+	write("photos.tar.zst.tmp")
+	write("photos.tar.zst.sha256")
 
 	if err := New(&cfg, paths, nil, nil).Create(context.Background(), false); err != nil {
 		t.Fatalf("Create() error = %v", err)
@@ -618,7 +620,7 @@ func TestCreate_removesLeftoversOfAKilledRun(t *testing.T) {
 			t.Errorf("%s was not removed", name)
 		}
 	}
-	for _, name := range []string{good, good + ".sha256", "notes.tmp"} {
+	for _, name := range []string{good, good + ".sha256", "notes.tmp", "photos.tar.zst.tmp", "photos.tar.zst.sha256"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Errorf("%s was removed: %v", name, err)
 		}

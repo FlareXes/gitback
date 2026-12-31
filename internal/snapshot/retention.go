@@ -4,28 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/flarexes/gitback/internal/config"
+	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
 )
 
-// archiveSuffix ends every snapshot file name. Partial snapshots carry
-// partialMarker just before it: "<stamp>.partial.tar.zst".
-const (
-	archiveSuffix = ".tar.zst"
-	partialMarker = ".partial"
-
-	// tempSuffix follows archiveSuffix while a snapshot is being written.
-	// Retention and health match archiveSuffix at the end of a name, so
-	// neither sees an unfinished snapshot.
-	tempSuffix = ".tmp"
-)
-
-// isPartial reports whether a snapshot file name is a partial snapshot.
-func isPartial(name string) bool {
-	return strings.HasSuffix(name, partialMarker+archiveSuffix)
-}
+// tempSuffix follows a snapshot's name while it is being written. That makes
+// it a name domain.ParseSnapshotName refuses, so neither retention nor health
+// sees an unfinished snapshot.
+const tempSuffix = ".tmp"
 
 // planRetention returns the snapshot file names to delete, given every
 // snapshot name in the directory and how many complete snapshots to keep.
@@ -41,17 +29,17 @@ func isPartial(name string) bool {
 // strings compares them in time.
 func planRetention(names []string, keep int) []string {
 
-	var complete, partial []string
+	var complete, partials []string
 	for _, name := range names {
-		if isPartial(name) {
-			partial = append(partial, name)
+		if _, partial, _ := domain.ParseSnapshotName(name); partial {
+			partials = append(partials, name)
 		} else {
 			complete = append(complete, name)
 		}
 	}
 
 	sort.Strings(complete)
-	sort.Strings(partial)
+	sort.Strings(partials)
 
 	var toDelete []string
 
@@ -60,11 +48,10 @@ func planRetention(names []string, keep int) []string {
 	}
 
 	if len(complete) > 0 {
-		newest := strings.TrimSuffix(complete[len(complete)-1], archiveSuffix)
+		newest, _, _ := domain.ParseSnapshotName(complete[len(complete)-1])
 
-		for _, name := range partial {
-			stamp := strings.TrimSuffix(name, partialMarker+archiveSuffix)
-			if stamp < newest {
+		for _, name := range partials {
+			if taken, _, _ := domain.ParseSnapshotName(name); taken.Before(newest) {
 				toDelete = append(toDelete, name)
 			}
 		}
@@ -110,7 +97,8 @@ func ApplyRetention(cfg *config.Config, logger *logging.Logger) error {
 
 		name := entry.Name()
 
-		if !strings.HasSuffix(name, archiveSuffix) {
+		// Not a snapshot of ours, so it is neither counted nor deleted.
+		if _, _, ok := domain.ParseSnapshotName(name); !ok {
 			continue
 		}
 
