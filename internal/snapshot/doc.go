@@ -10,7 +10,7 @@
 // to snapshot while mirrors are failing, because a snapshot of broken
 // mirrors looks like a backup and is not one.
 //
-// File names carry a UTC timestamp (domain.FileStamp), so they sort in time
+// File names carry a UTC timestamp (domain.SnapshotName), so they sort in time
 // order on any filesystem. tar and zstd are the system programs, run with a
 // context so Ctrl+C stops them.
 package snapshot

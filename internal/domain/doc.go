@@ -19,6 +19,9 @@
 // FileStamp for file names (UTC, sorts correctly, safe on every filesystem),
 // HumanDate for messages.
 //
+// Snapshot names. SnapshotName and ParseSnapshotName write and read the file
+// name of a snapshot, so that every package agrees on what is one.
+//
 // Results and progress. Outcome is the per-repository result of a sync, with
 // a Cause from a small fixed list so machines can group failures. Progress takes
 // the typed Events (a stage started, a mirror cloned or failed) through which

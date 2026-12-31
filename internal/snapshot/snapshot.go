@@ -115,9 +115,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		}
 	}
 
-	timestamp := domain.FileStamp(e.now())
-
-	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, archiveName(timestamp, partial))
+	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, domain.SnapshotName(e.now(), partial))
 	checksumFile := archiveFile + ".sha256"
 	tempFile := archiveFile + tempSuffix
 

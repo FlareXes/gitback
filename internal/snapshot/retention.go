@@ -22,16 +22,6 @@ const (
 	tempSuffix = ".tmp"
 )
 
-// archiveName is the file name of a snapshot made at stamp (a
-// domain.FileStamp). A partial snapshot was made while some mirrors were
-// failing, so it is named differently and retention treats it differently.
-func archiveName(stamp string, partial bool) string {
-	if partial {
-		return stamp + partialMarker + archiveSuffix
-	}
-	return stamp + archiveSuffix
-}
-
 // isPartial reports whether a snapshot file name is a partial snapshot.
 func isPartial(name string) bool {
 	return strings.HasSuffix(name, partialMarker+archiveSuffix)

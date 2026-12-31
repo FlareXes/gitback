@@ -142,7 +142,7 @@ GitBack computes in UTC and shows people local time with its offset.
 
 | Where                                   | Form                         | Function              |
 | --------------------------------------- | ---------------------------- | --------------------- |
-| File names (snapshots)                  | UTC, `2026-09-05T14-32-10Z`  | `domain.FileStamp`    |
+| File names (snapshots)                  | UTC, `2026-09-05T14-32-10Z`  | `domain.SnapshotName` |
 | Log lines, `mirrors.json`, JSON reports | local, RFC 3339 with offset  | `domain.Wall`         |
 | Messages for people                     | local date                   | `domain.HumanDate`    |
 

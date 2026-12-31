@@ -71,18 +71,6 @@ func TestPlanRetention(t *testing.T) {
 	}
 }
 
-func TestArchiveName(t *testing.T) {
-	if got := archiveName("2026-01-01T00-00-00Z", false); got != "2026-01-01T00-00-00Z.tar.zst" {
-		t.Errorf("complete = %q", got)
-	}
-	if got := archiveName("2026-01-01T00-00-00Z", true); got != "2026-01-01T00-00-00Z.partial.tar.zst" {
-		t.Errorf("partial = %q", got)
-	}
-	if !isPartial(archiveName("x", true)) || isPartial(archiveName("x", false)) {
-		t.Error("isPartial disagrees with archiveName")
-	}
-}
-
 // Retention with nothing to delete must still say it finished, or the log
 // shows retention_started with no ending.
 func TestApplyRetention_logsCompletionWhenNothingIsDeleted(t *testing.T) {
