@@ -3,6 +3,7 @@ package mirror
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
@@ -55,6 +56,10 @@ type Engine struct {
 	// fsck is the record of when each mirror last passed `git fsck`. See
 	// fsckLedger. Never nil.
 	fsck *fsckLedger
+
+	// fsckRules are the options fsckRuleArgs worked out, once.
+	fsckRules     []string
+	fsckRulesOnce sync.Once
 
 	// abort stops the whole run with a cause. Set by Sync; nil when a
 	// worker is exercised directly in a test.
