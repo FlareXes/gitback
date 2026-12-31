@@ -82,7 +82,7 @@ Each step is also a command of its own. One failed repository never stops the ot
 
 | Command | What it does |
 | --- | --- |
-| `gitback init` | Set up authentication and create the config. `--force` re-initialises. |
+| `gitback init` | Set up authentication and create the config. `--force` replaces the token and keeps your config. |
 | `gitback doctor` | Check the machine, config, token and directories. |
 | `gitback discover` | List the repositories and gists you own. |
 | `gitback sync` | Clone or update mirrors and check their integrity. |

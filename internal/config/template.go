@@ -30,8 +30,8 @@ var parsedTemplate = template.Must(template.New("config.toml").Funcs(template.Fu
 // Write renders the template into the file at path, with the values of cfg as
 // the settings and the built-in defaults named in the comments, so a person
 // can see what they would be changing from. An existing file is replaced;
-// deciding whether that is allowed belongs to the caller (init refuses without
-// --force). The file is private to its owner (0600).
+// deciding whether that is allowed belongs to the caller (init only writes one
+// where there is none). The file is private to its owner (0600).
 func Write(path string, cfg Config) error {
 
 	// Only the path settings depend on Paths, and the comments do not show

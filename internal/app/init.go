@@ -23,8 +23,8 @@ var verifyToken = ghauth.Login
 type InitOptions struct {
 	// Home is the --home override, or "" for the XDG defaults.
 	Home string
-	// Force allows re-initializing an installation that already exists
-	// (overwriting its config and token).
+	// Force allows running on an installation that already exists. Its token
+	// is replaced; its config.toml is kept as it is.
 	Force bool
 	// SaveToken is true when the token should be written to the token file.
 	// It is false when the token comes from GITBACK_TOKEN, whose whole point
@@ -41,18 +41,20 @@ type InitResult struct {
 	Login string
 	// TokenFile is where the token was saved; "" when it was not saved.
 	TokenFile string
-	// ConfigFile is the configuration file that was written.
+	// ConfigFile is the installation's configuration file.
 	ConfigFile string
 }
 
-// Init creates a new installation. In order, it:
+// Init creates a new installation, or replaces the token of an existing one.
+// In order, it:
 //
 //  1. Refuses if one already exists, unless opts.Force is set.
-//  2. Creates the directories and the default configuration in memory.
-//  3. Obtains the token (this is where a person is prompted).
-//  4. Verifies the token with GitHub.
-//  5. Writes config.toml and, if opts.SaveToken is set, the token file.
-//  6. Loads the new configuration back, to prove it is valid.
+//  2. Obtains the token (this is where a person is prompted).
+//  3. Verifies the token with GitHub.
+//  4. Creates the default config.toml and its storage directories, unless
+//     there is a config.toml already.
+//  5. Writes the token file, if opts.SaveToken is set.
+//  6. Loads the configuration back, to prove it is valid.
 //
 // The order is deliberate. The existing-installation check comes first so a
 // refused person is never asked for a token, and nothing is written until the
@@ -72,24 +74,16 @@ func Init(ctx context.Context, opts InitOptions, progress domain.Progress) (*Ini
 	if len(found) > 0 {
 		if !opts.Force {
 			return nil, fmt.Errorf(
-				"gitback appears to be already initialized (found: %s); use --force to reinitialize",
+				"gitback appears to be already initialized (found: %s); use --force to replace the token",
 				strings.Join(found, ", "),
 			)
 		}
 
-		progress.Warnf("Reinitializing existing installation (found: %s)", strings.Join(found, ", "))
+		progress.Warnf("Updating the existing installation (found: %s)", strings.Join(found, ", "))
 	}
 
 	if err := paths.EnsureDirs(); err != nil {
 		return nil, err
-	}
-
-	cfg := config.Default(paths)
-
-	for _, dir := range []string{cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return nil, fmt.Errorf("mkdir %s: %w", dir, err)
-		}
 	}
 
 	token, err := opts.Token()
@@ -107,8 +101,20 @@ func Init(ctx context.Context, opts InitOptions, progress domain.Progress) (*Ini
 		return nil, err
 	}
 
-	if err := config.Write(paths.ConfigFile, cfg); err != nil {
-		return nil, err
+	// An existing config.toml is never changed: a new token says nothing about
+	// the settings.
+	if _, err := os.Stat(paths.ConfigFile); os.IsNotExist(err) {
+		cfg := config.Default(paths)
+
+		for _, dir := range []string{cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory} {
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				return nil, fmt.Errorf("mkdir %s: %w", dir, err)
+			}
+		}
+
+		if err := config.Write(paths.ConfigFile, cfg); err != nil {
+			return nil, err
+		}
 	}
 
 	result := &InitResult{Login: login, ConfigFile: paths.ConfigFile}

@@ -33,7 +33,8 @@ var initCmd = &cobra.Command{
 configuration file with default settings.
 
 If gitback is already initialized, init refuses to run unless --force
-is passed, to avoid silently overwriting your saved token and config.
+is passed, to avoid silently overwriting your saved token. An existing
+config.toml is always kept.
 
 By default, init prompts for a GitHub token and saves it to disk.
 Pass --use-env-token to instead read the token from GITBACK_TOKEN —
@@ -42,7 +43,7 @@ init won't prompt, and nothing is written to the token file.`,
 	Example: `  # First-time setup
   gitback init
 
-  # Re-run setup, overwriting the existing config and token
+  # Replace the token, for example when it has expired
   gitback init --force
 
   # Non-interactive setup using an environment variable
@@ -200,7 +201,7 @@ func init() {
 		&initForce,
 		"force",
 		false,
-		"reinitialize even if gitback is already initialized (overwrites config.toml and github.token)",
+		"replace the saved token of an existing installation (config.toml is kept)",
 	)
 
 	initCmd.Flags().BoolVar(
