@@ -109,8 +109,7 @@ func syncAge(report *health.HealthReport) age {
 // snapshotAge describes how long ago the latest complete snapshot was made,
 // the same way syncAge does for syncs. The cases, in order: no snapshots at
 // all ("none yet"); snapshots exist but none is complete ("only partial
-// ones"); a complete one whose file name carries no readable time stamp (a
-// *.tar.zst put there by hand), where the file name is shown instead;
+// ones"); no age in the report, where the file name is shown instead;
 // otherwise the age. Partial snapshots are never counted, because only a
 // finished one can be restored.
 func snapshotAge(report *health.HealthReport) age {

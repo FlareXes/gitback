@@ -86,7 +86,8 @@ type OrphanHealth struct {
 	Quarantine OrphanList `json:"quarantine"`
 }
 
-// SnapshotHealth describes the *.tar.zst archives in the snapshot directory.
+// SnapshotHealth describes the snapshots in the snapshot directory. Other
+// archives in it are not counted.
 // Count, Size and Latest include partial snapshots; the freshness fields
 // below look at complete ones only.
 type SnapshotHealth struct {

@@ -190,8 +190,8 @@ func TestFreshness(t *testing.T) {
 
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
 	hoursAgo := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
-	snap := func(h int) string { return domain.FileStamp(hoursAgo(h)) + ".tar.zst" }
-	partial := func(h int) string { return domain.FileStamp(hoursAgo(h)) + ".partial.tar.zst" }
+	snap := func(h int) string { return domain.SnapshotName(hoursAgo(h), false) }
+	partial := func(h int) string { return domain.SnapshotName(hoursAgo(h), true) }
 
 	t.Run("recent sync and snapshot are healthy", func(t *testing.T) {
 		r := freshnessFixture(t, 48, now, hoursAgo(5), snap(6))
@@ -258,17 +258,19 @@ func TestFreshness(t *testing.T) {
 		}
 	})
 
-	t.Run("a snapshot with no stamp has no age", func(t *testing.T) {
+	t.Run("a tar.zst that is not ours is not a snapshot", func(t *testing.T) {
 		r := freshnessFixture(t, 48, now, hoursAgo(1), "my-own-copy.tar.zst")
-		if r.Snapshots.AgeSeconds != nil {
-			t.Errorf("age = %d for a file whose name is not a snapshot stamp", *r.Snapshots.AgeSeconds)
+		if r.Snapshots.Count != 0 || r.Snapshots.AgeSeconds != nil || r.Snapshots.Stale {
+			t.Errorf("snapshots = %+v, want none", r.Snapshots)
 		}
 	})
 
-	t.Run("a tar.zst that is not ours is not judged", func(t *testing.T) {
-		r := freshnessFixture(t, 48, now, hoursAgo(1), "my-own-copy.tar.zst")
-		if r.Snapshots.Stale {
-			t.Error("a file whose name is not a snapshot stamp was called stale")
+	// It sorts after every snapshot, so it used to be the "newest" one, and a
+	// name without a time is never stale.
+	t.Run("a tar.zst that is not ours does not hide a stale snapshot", func(t *testing.T) {
+		r := freshnessFixture(t, 48, now, hoursAgo(1), snap(24*10), "photos.tar.zst")
+		if r.Status != "warning" || !r.Snapshots.Stale || r.Snapshots.LatestComplete != snap(24*10) {
+			t.Errorf("status = %q, snapshots = %+v; want a stale %s", r.Status, r.Snapshots, snap(24*10))
 		}
 	})
 }
