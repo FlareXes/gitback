@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -103,5 +104,43 @@ func TestInit_envTokenIsNeverWritten(t *testing.T) {
 	paths, _ := store.Resolve(home)
 	if _, err := os.Stat(paths.TokenFile); !os.IsNotExist(err) {
 		t.Fatalf("the token file must not exist when the token comes from the environment (stat: %v)", err)
+	}
+}
+
+// `init --force` is what GitBack advises when a token has expired. It used to
+// write the default config.toml over the person's own.
+func TestInit_forceReplacesTheTokenAndKeepsTheConfig(t *testing.T) {
+	stubLogin(t, "alice", nil)
+
+	home := filepath.Join(t.TempDir(), "gb")
+	paths, _ := store.Resolve(home)
+
+	run := func(token string) {
+		t.Helper()
+		if _, err := Init(context.Background(), InitOptions{
+			Home: home, Force: true, SaveToken: true, Token: fixedToken(token),
+		}, nil); err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+	}
+	run("ghp_old")
+
+	// A setting of the person's own, on a disk that is not mounted.
+	usb := filepath.Join(t.TempDir(), "usb")
+	want := fmt.Sprintf("[storage]\nmirror_root = %q # my disk\n", usb)
+	if err := os.WriteFile(paths.ConfigFile, []byte(want), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	run("ghp_new")
+
+	if got, _ := os.ReadFile(paths.ConfigFile); string(got) != want {
+		t.Errorf("config.toml changed:\n%s", got)
+	}
+	if got, _ := os.ReadFile(paths.TokenFile); string(got) != "ghp_new\n" {
+		t.Errorf("token file = %q, want the new token", got)
+	}
+	if _, err := os.Stat(usb); !os.IsNotExist(err) {
+		t.Errorf("init created the missing mirror directory (stat: %v)", err)
 	}
 }

@@ -37,12 +37,15 @@ func TestIsolatedGitEnv(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "ext")
 	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
 	t.Setenv("GIT_SSL_CAINFO", "/etc/corp-ca.pem")
+	t.Setenv("LC_ALL", "de_DE.UTF-8")
+	t.Setenv("GIT_SSL_NO_VERIFY", "1")
+	t.Setenv("GIT_TEMPLATE_DIR", "/evil")
 
 	e := newSyncEngine(t, "")
 	e.protocols = "https" // the production value
 	env := e.isolatedGitEnv()
 
-	for _, gone := range []string{"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_DIR", "GIT_EXEC_PATH", "GIT_SSH_COMMAND"} {
+	for _, gone := range []string{"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_DIR", "GIT_EXEC_PATH", "GIT_SSH_COMMAND", "GIT_SSL_NO_VERIFY", "GIT_TEMPLATE_DIR"} {
 		if _, n := envValue(env, gone); n != 0 {
 			t.Errorf("%s was inherited", gone)
 		}
@@ -55,6 +58,7 @@ func TestIsolatedGitEnv(t *testing.T) {
 		"HTTPS_PROXY":         "http://proxy.example:3128", // transport settings survive
 		"GIT_SSL_CAINFO":      "/etc/corp-ca.pem",
 		"GIT_CONFIG_NOSYSTEM": "1",
+		"LC_ALL":              "C", // failures are classified by git's English text
 	} {
 		got, n := envValue(env, key)
 		if n != 1 || got != want {
@@ -203,5 +207,76 @@ func TestSync_removesAskPassScriptsLeftByAKilledRun(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Errorf("an unrelated file was removed: %v", err)
+	}
+}
+
+// On a shared or removable disk someone else may edit a mirror. Whatever they
+// add, the mirror is only updated from its own repository.
+func TestUpdateMirror_onlyFromItsOwnRepository(t *testing.T) {
+
+	e := newSyncEngine(t, "")
+	remote, other := makeRemote(t), makeRemote(t)
+	e.remoteURL = func(domain.Repo) string { return remote }
+
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	git("-C", other, "branch", "foreign")
+
+	hookRan := filepath.Join(t.TempDir(), "ran")
+
+	tests := []struct {
+		name    string
+		change  func(mirror string)
+		refused bool
+	}{
+		{"another address", func(m string) { git("-C", m, "remote", "set-url", "origin", other) }, false},
+		{"insteadOf", func(m string) { git("-C", m, "config", "url."+other+".insteadOf", remote) }, true},
+		{"certificate checks off", func(m string) { git("-C", m, "config", "http.sslVerify", "false") }, true},
+		{"certificate checks off for one site", func(m string) {
+			git("-C", m, "config", "http.https://github.com/.sslVerify", "false")
+		}, true},
+		{"a harmless setting", func(m string) { git("-C", m, "config", "gc.auto", "0") }, false},
+		{"another name for the remote", func(m string) { git("-C", m, "config", "--rename-section", "remote.origin", "remote.origin123") }, false},
+		{"a second remote", func(m string) { git("-C", m, "remote", "add", "second", other) }, false},
+		{"a hook", func(m string) {
+			mkdirAll(t, filepath.Join(m, "hooks"))
+			if err := os.WriteFile(filepath.Join(m, "hooks", "reference-transaction"), []byte("#!/bin/sh\n: > '"+hookRan+"'\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mirror := e.mirrorPath(testRepo)
+			if err := os.RemoveAll(mirror); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.cloneMirror(t.Context(), testRepo); err != nil {
+				t.Fatal(err)
+			}
+			tt.change(mirror)
+			git("-C", remote, "branch", "-f", "new")
+			defer git("-C", remote, "branch", "-D", "new")
+
+			if err := e.updateMirror(t.Context(), testRepo); (err != nil) != tt.refused {
+				t.Errorf("err = %v, want refused = %v", err, tt.refused)
+			}
+
+			refs, err := exec.Command("git", "-C", mirror, "for-each-ref").Output()
+			if err != nil || strings.Contains(string(refs), "foreign") {
+				t.Errorf("the mirror was updated from elsewhere (%v):\n%s", err, refs)
+			}
+			if updated := strings.Contains(string(refs), "refs/heads/new"); updated == tt.refused {
+				t.Errorf("updated = %v, want %v:\n%s", updated, !tt.refused, refs)
+			}
+			if _, err := os.Stat(hookRan); err == nil {
+				t.Error("the hook ran")
+			}
+		})
 	}
 }

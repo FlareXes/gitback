@@ -30,10 +30,15 @@ leave the details out of it.
 
 **Running git**
 - Every `git` command runs with your own git configuration switched off
-  (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` point at `/dev/null`; `GIT_CONFIG_*`,
-  `GIT_DIR`, `GIT_SSH*` and similar variables are removed). A global
+  (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `HOME` point at `/dev/null`).
+  Of your environment it gets only the proxy variables and `SSL_CERT_FILE`,
+  `SSL_CERT_DIR`, `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH`. A global
   credential helper never sees the token, and an `insteadOf` rule cannot send
   a clone somewhere else.
+- A mirror is always updated from the address on GitHub, not from the one in
+  its own `config`. If that file redirects the address, or holds any `http.*`
+  setting (proxies and certificates), the mirror is not updated. Hooks inside a
+  mirror never run.
 - Only the `https` transport is allowed. Clone URLs must be exactly
   `https://github.com/<owner>/<name>.git` or `https://gist.github.com/<id>.git`,
   and owner and name are restricted to characters that cannot climb out of the
@@ -66,12 +71,19 @@ leave the details out of it.
   user can read both. GitBack protects against other users and against
   misconfigured git, not against malware running as you.
 - **Not pruning does not protect against a force-push.** With `prune = false`
-  GitBack keeps branches and tags that were deleted upstream, but `git remote
-  update` still moves a branch to whatever upstream now says. History that was
+  GitBack keeps branches and tags that were deleted upstream, but `git fetch`
+  still moves a branch to whatever upstream now says. History that was
   overwritten upstream is overwritten in the mirror too. Keep several
   snapshots (`retention`) if you need to go back in time.
 - **It does not verify that GitHub is GitHub beyond TLS.** The system's
   certificate store decides what is trusted, and proxy variables are honoured.
+  If your network inspects TLS, install its CA certificate in the system store.
+  Otherwise set both `SSL_CERT_FILE` (for the GitHub API) and `GIT_SSL_CAINFO`
+  (for `git`); a CA set in your own git configuration is not used.
+- **It does not protect mirrors that others can write to.** The checks above
+  catch a changed connection, but `git` still obeys other settings
+  in a mirror's `config`, and a few of those run a program. On a shared disk,
+  make sure only your user can write to the mirrors.
 - **Linux only.** Other systems are not supported or tested.
 
 ## Supply chain

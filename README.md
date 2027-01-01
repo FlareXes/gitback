@@ -82,7 +82,7 @@ Each step is also a command of its own. One failed repository never stops the ot
 
 | Command | What it does |
 | --- | --- |
-| `gitback init` | Set up authentication and create the config. `--force` re-initialises. |
+| `gitback init` | Set up authentication and create the config. `--force` replaces the token and keeps your config. |
 | `gitback doctor` | Check the machine, config, token and directories. |
 | `gitback discover` | List the repositories and gists you own. |
 | `gitback sync` | Clone or update mirrors and check their integrity. |
@@ -224,6 +224,13 @@ GitBack follows the [XDG](https://specifications.freedesktop.org/basedir-spec/la
 sha256sum -c 2026-09-05T14-32-10Z.tar.zst.sha256      # verify
 zstd -dc 2026-09-05T14-32-10Z.tar.zst | tar -xf -     # extract
 git clone mirrors/repositories/<owner>/<repo>.git my-copy
+```
+
+If the default branch was renamed on GitHub after the first backup (`master` to `main`, say), the clone opens the old branch: you see old files, or none if `prune = true`. Nothing is lost. Switch to the new branch:
+
+```bash
+git -C my-copy branch -r          # list the branches
+git -C my-copy checkout main
 ```
 
 ## Troubleshooting

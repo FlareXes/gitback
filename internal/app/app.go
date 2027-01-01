@@ -1,6 +1,10 @@
 package app
 
 import (
+	"errors"
+	"fmt"
+	"os"
+
 	"github.com/flarexes/gitback/internal/config"
 	"github.com/flarexes/gitback/internal/domain"
 	"github.com/flarexes/gitback/internal/logging"
@@ -25,7 +29,8 @@ type App struct {
 
 // Open prepares an installation for use: it resolves the paths (home is the
 // --home override, or "" for the XDG defaults), creates the directories
-// GitBack owns, loads the configuration and opens the log.
+// GitBack owns, loads the configuration and opens the log. The mirror and
+// snapshot directories must exist already (see checkStorageDir).
 //
 // Open does not take the lock or claim the storage directories; each
 // operation does that itself, because only some of them write.
@@ -47,12 +52,11 @@ func Open(home string, progress domain.Progress) (*App, error) {
 		return nil, err
 	}
 
-	// The mirror and snapshot directories are user-configured, so they are
-	// created here rather than by paths.EnsureDirs().
-	for _, dir := range []string{cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory} {
-		if _, err := store.CreateDirectory(dir); err != nil {
-			return nil, err
-		}
+	if err := checkStorageDir("mirror", "storage.mirror_root", cfg.Storage.MirrorRoot); err != nil {
+		return nil, err
+	}
+	if err := checkStorageDir("snapshot", "snapshot.output_directory", cfg.Snapshot.OutputDirectory); err != nil {
+		return nil, err
 	}
 
 	logger, err := logging.New(paths.LogDir, paths.Home, cfg.Logging.KeepNewestFiles, cfg.Logging.DeleteAfterDays)
@@ -66,6 +70,35 @@ func Open(home string, progress domain.Progress) (*App, error) {
 		Logger:   logger,
 		progress: progress,
 	}, nil
+}
+
+// checkStorageDir returns an error unless dir, the value of setting, is a
+// directory. It never creates one: only Init does. A directory that has gone
+// missing is probably on a disk that is not mounted, and creating it would
+// start a second backup on whatever disk is underneath.
+func checkStorageDir(name, setting, dir string) error {
+
+	info, err := os.Stat(dir)
+
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf(`%[1]s directory not found: %[3]s
+
+If it is on an external or network disk, check that the disk is mounted.
+
+If you changed %[2]s in config.toml, create the new directory yourself:
+  mkdir -p -m 700 %[3]q
+Your existing backup is not moved. It stays in the old directory`, name, setting, dir)
+	}
+
+	if err != nil {
+		return fmt.Errorf("cannot access the %s directory: %w", name, err)
+	}
+
+	if !info.IsDir() {
+		return fmt.Errorf("the %s directory %s is not a directory; check %s in config.toml", name, dir, setting)
+	}
+
+	return nil
 }
 
 // Close finishes the installation's log: it reports, as a warning, any log

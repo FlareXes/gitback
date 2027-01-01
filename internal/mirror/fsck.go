@@ -78,12 +78,28 @@ func classifyFsckFailure(err error, output string) error {
 	return fmt.Errorf("%w: %s", ErrMirrorCorrupt, detail)
 }
 
+// fsckWarnings returns the warnings in the output of a `git fsck` that
+// passed. They only go to the log: whether the mirror is intact is decided by
+// fsck's result, never by this text.
+func fsckWarnings(output string) []string {
+
+	var warnings []string
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "warning") {
+			warnings = append(warnings, line)
+		}
+	}
+
+	return warnings
+}
+
 // fsckMirror checks the integrity of repo's mirror by running `git fsck`
 // against it, under the same per-command timeout as other git calls. It
 // returns:
 //
-//   - nil if the mirror is intact. The pass is recorded in the fsck ledger
-//     with the current time.
+//   - nil if the mirror is intact, even if upstream wrote some objects badly
+//     (see formatRules). The pass is recorded in the fsck ledger with the
+//     current time.
 //   - an error wrapping ErrMirrorCorrupt if fsck found damage. The caller
 //     quarantines the mirror.
 //   - an error wrapping ErrMirrorUnverifiable if fsck could not give a
@@ -103,11 +119,11 @@ func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 
 	// --no-dangling: unreachable objects are normal in a mirror and are
 	// not corruption, so they are not reported.
-	fsck := exec.CommandContext(
-		ctx,
-		tools.Path("git"),
-		append(append([]string{}, gitSafetyArgs...), "-C", target, "fsck", "--no-dangling")...,
-	)
+	args := append([]string{}, gitSafetyArgs...)
+	args = append(args, e.fsckRuleArgs(ctx)...)
+	args = append(args, "-C", target, "fsck", "--no-dangling")
+
+	fsck := exec.CommandContext(ctx, tools.Path("git"), args...)
 	fsck.Env = e.isolatedGitEnv()
 	fsck.WaitDelay = gitWaitDelay
 
@@ -152,6 +168,17 @@ func (e *Engine) fsckMirror(ctx context.Context, repo domain.Repo) error {
 		)
 
 		return verdict
+	}
+
+	if warnings := fsckWarnings(string(output)); len(warnings) > 0 {
+		e.logger.Emit(
+			logging.Events.Mirror.FsckWarnings,
+			logging.WithRepo(repo),
+			logging.WithDetails(map[string]any{
+				"count": len(warnings),
+				"first": warnings[0],
+			}),
+		)
 	}
 
 	e.fsck.passed(repo.Key(), e.now())

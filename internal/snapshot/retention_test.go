@@ -71,18 +71,6 @@ func TestPlanRetention(t *testing.T) {
 	}
 }
 
-func TestArchiveName(t *testing.T) {
-	if got := archiveName("2026-01-01T00-00-00Z", false); got != "2026-01-01T00-00-00Z.tar.zst" {
-		t.Errorf("complete = %q", got)
-	}
-	if got := archiveName("2026-01-01T00-00-00Z", true); got != "2026-01-01T00-00-00Z.partial.tar.zst" {
-		t.Errorf("partial = %q", got)
-	}
-	if !isPartial(archiveName("x", true)) || isPartial(archiveName("x", false)) {
-		t.Error("isPartial disagrees with archiveName")
-	}
-}
-
 // Retention with nothing to delete must still say it finished, or the log
 // shows retention_started with no ending.
 func TestApplyRetention_logsCompletionWhenNothingIsDeleted(t *testing.T) {
@@ -123,5 +111,52 @@ func TestApplyRetention_logsCompletionWhenNothingIsDeleted(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Snapshot.OutputDirectory, name)); err != nil {
 		t.Error("the only snapshot was deleted")
+	}
+}
+
+// A person may keep other archives in the snapshot directory. Retention used
+// to delete those that sort before the snapshots, and to count those that sort
+// after them, which pushed the real snapshots out.
+func TestApplyRetention_leavesOtherArchivesAlone(t *testing.T) {
+
+	cfg := config.Default(store.NewWithRoot(t.TempDir()))
+	cfg.Snapshot.KeepLast = 1
+	dir := cfg.Snapshot.OutputDirectory
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	const oldest, newest = "2026-01-01T00-00-00Z.tar.zst", "2026-01-02T00-00-00Z.tar.zst"
+	others := []string{
+		"0-old-laptop.tar.zst",                        // sorts first
+		"2026-01-01T00-00-00Z-before-upgrade.tar.zst", // a snapshot, renamed to keep it
+		"photos.partial.tar.zst",
+		"photos.tar.zst", // sorts last
+	}
+
+	for _, name := range append([]string{oldest, newest}, others...) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := ApplyRetention(&cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		got = append(got, entry.Name())
+	}
+
+	want := append([]string{newest}, others...)
+	sort.Strings(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("left on disk: %v\nwant:         %v", got, want)
 	}
 }

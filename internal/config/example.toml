@@ -50,8 +50,10 @@ affiliation = ["owner"]
 [storage]
 
 # Where repository/gist mirrors are stored on disk. Must be an absolute
-# path ("~" is not expanded) that GitBack can create and write to, and
-# must not be "/". Give it a directory of its own: GitBack keeps
+# path ("~" is not expanded) that GitBack can write to, and must not be
+# "/". `gitback init` creates the default one; if you change it, create the
+# new directory yourself. GitBack stops if it is missing, because its disk
+# may not be mounted. Give it a directory of its own: GitBack keeps
 # repositories/, gists/ and quarantine/ (corrupt mirrors awaiting
 # recovery) inside it, plus a .gitback-owner marker that stops a second
 # GitBack instance from using the same directory. There is no maximum size check
@@ -69,8 +71,9 @@ mirror_root = "/home/user/.local/share/gitback/mirrors"
 
 # Where compressed, checksummed snapshot archives (.tar.zst) are
 # written by `gitback snapshot`. Must be an absolute path, and must not
-# be the same as, or inside, mirror_root (or the other way round). It
-# also gets a .gitback-owner marker.
+# be the same as, or inside, mirror_root (or the other way round). Like
+# mirror_root, it must exist, and it also gets a .gitback-owner marker.
+# Changing this does not move existing snapshots.
 #
 # A snapshot holds exactly the repositories, the gists and the mirror
 # state; quarantine/ and the marker are never archived.

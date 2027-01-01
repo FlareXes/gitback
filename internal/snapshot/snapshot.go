@@ -115,9 +115,7 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		}
 	}
 
-	timestamp := domain.FileStamp(e.now())
-
-	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, archiveName(timestamp, partial))
+	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, domain.SnapshotName(e.now(), partial))
 	checksumFile := archiveFile + ".sha256"
 	tempFile := archiveFile + tempSuffix
 
@@ -439,7 +437,10 @@ func removeLeftovers(dir string) {
 	for _, entry := range entries {
 
 		name, ok := strings.CutSuffix(entry.Name(), tempSuffix)
-		if !ok || !strings.HasSuffix(name, archiveSuffix) {
+		if !ok {
+			continue
+		}
+		if _, _, ours := domain.ParseSnapshotName(name); !ours {
 			continue
 		}
 
@@ -487,12 +488,14 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 	var tarOut, zstdOut bytes.Buffer
 
 	tar := exec.CommandContext(ctx, tools.Path("tar"), args...)
+	tar.Env = tools.Env()
 	tar.Stdout = pipeWrite
 	tar.Stderr = &tarOut
 
 	// -T2: two threads. -q: no progress output. -c: write to stdout, which
 	// is the archive file. The final "-" reads the archive from stdin.
 	zstd := exec.CommandContext(ctx, tools.Path("zstd"), "-T2", "-q", "-c", "-")
+	zstd.Env = tools.Env()
 	zstd.Stdin = pipeRead
 	zstd.Stdout = out
 	zstd.Stderr = &zstdOut
@@ -550,7 +553,10 @@ func (e *Engine) writeArchive(ctx context.Context, archiveFile string) error {
 // not at restore time.
 func (e *Engine) testArchive(ctx context.Context, archiveFile string) error {
 
-	out, err := exec.CommandContext(ctx, tools.Path("zstd"), "-t", "-q", archiveFile).CombinedOutput()
+	zstd := exec.CommandContext(ctx, tools.Path("zstd"), "-t", "-q", archiveFile)
+	zstd.Env = tools.Env()
+
+	out, err := zstd.CombinedOutput()
 	if err != nil {
 
 		if ctx.Err() != nil {

@@ -97,6 +97,11 @@ func TestValidate_storagePaths(t *testing.T) {
 			wantIssue: "storage.mirror_root must not be the filesystem root",
 		},
 		{
+			name:      "mirror_root could be read as an option",
+			mutate:    func(c *Config) { c.Storage.MirrorRoot = "/data/-mirrors" },
+			wantIssue: "storage.mirror_root must not be a directory whose name starts with",
+		},
+		{
 			name:      "same directory",
 			mutate:    func(c *Config) { c.Snapshot.OutputDirectory = c.Storage.MirrorRoot },
 			wantIssue: "must be different directories",

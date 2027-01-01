@@ -88,6 +88,12 @@ type MirrorEvents struct {
 	// FsckUnverified: fsck could not give a verdict (git missing, killed,
 	// permissions). The mirror is NOT judged corrupt and is left alone.
 	FsckUnverified EventDef
+	// FsckRulesUnavailable: git did not say which fsck rules it supports, so
+	// badly written upstream objects count as corruption in this run.
+	FsckRulesUnavailable EventDef
+	// FsckWarnings: the mirror passed, but fsck had remarks, such as badly
+	// written upstream objects. FsckCompleted follows it.
+	FsckWarnings EventDef
 
 	QuarantineStarted          EventDef
 	QuarantineCompleted        EventDef
@@ -409,6 +415,22 @@ var Events = EventCatalog{
 			Level:       Error,
 			Message:     "Mirror integrity check could not run to a verdict",
 			Remediation: "The mirror was left untouched, not quarantined. Fix the cause shown in the error (git not installed, a git ownership or permission problem, out of memory) and re-run `gitback sync`.",
+		},
+
+		FsckRulesUnavailable: EventDef{
+			Component:   ComponentMirror,
+			Code:        "fsck_rules_unavailable",
+			Level:       Warn,
+			Message:     "git did not list its integrity check rules",
+			Remediation: "Mirrors are still checked, but one with badly written upstream history may be reported as corrupt. Check that `git help -c` works and lists settings starting with \"fsck.\".",
+		},
+
+		FsckWarnings: EventDef{
+			Component:   ComponentMirror,
+			Code:        "fsck_warnings",
+			Level:       Warn,
+			Message:     "Mirror integrity check passed with warnings",
+			Remediation: "The mirror is kept and synced as usual. The usual cause is an old commit that upstream wrote badly, which GitBack stores as it is. Run `git fsck` in the mirror to see every warning.",
 		},
 
 		QuarantineStarted: EventDef{

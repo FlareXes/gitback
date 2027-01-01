@@ -35,7 +35,7 @@ func healthyMachine(t *testing.T) (*config.Config, store.Paths, time.Time) {
 		t.Fatal(err)
 	}
 
-	snapshot := filepath.Join(cfg.Snapshot.OutputDirectory, domain.FileStamp(hourAgo)+".tar.zst")
+	snapshot := filepath.Join(cfg.Snapshot.OutputDirectory, domain.SnapshotName(hourAgo, false))
 	if err := os.WriteFile(snapshot, []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}

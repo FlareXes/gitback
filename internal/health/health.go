@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"syscall"
 	"time"
 
@@ -210,8 +209,8 @@ func populateOrphans(cfg *config.Config, paths store.Paths, report *HealthReport
 // snapshot archives there are, their total size, the newest one, and the
 // newest complete one.
 //
-// Only *.tar.zst files count, so other files a person keeps in that
-// directory are ignored; checksum files, for one, are not snapshots. The
+// Only names GitBack writes count (domain.ParseSnapshotName), so checksum
+// files and other archives a person keeps there are ignored. The
 // newest is found by sorting the names, which works because a snapshot's name
 // starts with its UTC time stamp. A missing or unreadable directory is a
 // could-not-inspect warning, not an error.
@@ -233,8 +232,8 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 
 		name := entry.Name()
 
-		// Skips the .sha256 files and anything else in the directory.
-		if !strings.HasSuffix(name, ".tar.zst") {
+		_, partial, ok := domain.ParseSnapshotName(name)
+		if !ok {
 			continue
 		}
 
@@ -250,10 +249,10 @@ func populateSnapshots(cfg *config.Config, report *HealthReport) {
 		totalSize += info.Size()
 		snapshots = append(snapshots, name)
 
-		// "<stamp>.partial.tar.zst" is a snapshot made while some mirrors
-		// were failing. It is counted, but it never makes the backup current,
-		// so it stays out of completeSnapshots.
-		if !strings.HasSuffix(name, ".partial.tar.zst") {
+		// A partial snapshot was made while some mirrors were failing. It is
+		// counted, but it never makes the backup current, so it stays out of
+		// completeSnapshots.
+		if !partial {
 			completeSnapshots = append(completeSnapshots, name)
 		}
 	}
@@ -308,13 +307,8 @@ func populateAges(report *HealthReport, now time.Time) {
 		}
 	}
 
-	if report.Snapshots.LatestComplete != "" {
-		stamp := strings.TrimSuffix(report.Snapshots.LatestComplete, ".tar.zst")
-
-		// A *.tar.zst somebody else put there has no stamp. Not ours to judge.
-		if taken, err := domain.ParseFileStamp(stamp); err == nil {
-			report.Snapshots.AgeSeconds = ageSeconds(now.Sub(taken))
-		}
+	if taken, _, ok := domain.ParseSnapshotName(report.Snapshots.LatestComplete); ok {
+		report.Snapshots.AgeSeconds = ageSeconds(now.Sub(taken))
 	}
 }
 

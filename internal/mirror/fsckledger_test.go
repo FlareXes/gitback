@@ -3,8 +3,6 @@ package mirror
 import (
 	"context"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -151,10 +149,9 @@ func TestRefreshMirror_failedUpdateMakesTheMirrorDue(t *testing.T) {
 		t.Fatal("setup: expected a recorded check")
 	}
 
-	// Point the mirror at a remote that is gone, so the next update fails.
-	gone := filepath.Join(t.TempDir(), "gone.git")
-	if out, err := exec.Command("git", "-C", e.mirrorPath(testRepo), "remote", "set-url", "origin", gone).CombinedOutput(); err != nil {
-		t.Fatalf("setup: %v: %s", err, out)
+	// Take the remote away, so the next update fails.
+	if err := os.Rename(remote, remote+".gone"); err != nil {
+		t.Fatal(err)
 	}
 
 	// Inside the interval the check is skipped, the update runs and fails.
