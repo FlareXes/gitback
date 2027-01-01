@@ -127,5 +127,6 @@ func (e *Engine) isolatedGitEnv() []string {
 // gitSafetyArgs go before the subcommand of every git call. An empty
 // credential.helper value clears the list of helpers, including any set in
 // the mirror's own config, which the environment settings above do not
-// reach. None can receive the token.
-var gitSafetyArgs = []string{"-c", "credential.helper="}
+// reach. None can receive the token. Hooks are scripts git runs from the
+// mirror's own directory; GitBack uses none.
+var gitSafetyArgs = []string{"-c", "credential.helper=", "-c", "core.hooksPath=/dev/null"}

@@ -145,19 +145,66 @@ func cloneArgs(url, staging string) []string {
 	return []string{"clone", "--mirror", "--", url, staging}
 }
 
-// updateArgs is the git command that brings the mirror at target up to date.
+// updateArgs is the git command that brings the mirror at target up to date
+// from url.
 // --prune is added only when sync.prune is set; without it, a branch deleted
 // upstream stays in the mirror, which is what a backup usually wants.
-func updateArgs(target string, prune bool) []string {
-	args := []string{"-C", target, "remote", "update"}
+//
+// The address and what to fetch are given here, as for a clone, so the remotes
+// in the mirror's config are not used. "--" ends option parsing.
+func updateArgs(target, url string, prune bool) []string {
+	args := []string{"-C", target, "fetch"}
 	if prune {
 		args = append(args, "--prune")
 	}
-	return args
+	return append(args, "--", url, "+refs/*:refs/*")
 }
 
-// updateMirror brings an existing mirror up to date with `git remote update`
-// (plus --prune when sync.prune is set) and records whether anything changed.
+// checkRemote returns an error if the mirror's own config would send an update
+// of repo somewhere else, or change how git connects. Someone else may be able
+// to write that file on a shared or removable disk.
+func (e *Engine) checkRemote(ctx context.Context, repo domain.Repo) error {
+
+	ask := func(args ...string) (string, error) {
+		args = append([]string{"-C", e.mirrorPath(repo)}, args...)
+		cmd := exec.CommandContext(ctx, tools.Path("git"), args...)
+		cmd.Env = e.isolatedGitEnv()
+		output, err := cmd.Output()
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return strings.TrimSpace(string(output)), err
+	}
+
+	// An insteadOf rule swaps one address for another. This prints what git
+	// makes of ours, and connects to nothing.
+	want := e.remoteURL(repo)
+	got, err := ask("ls-remote", "--get-url", want)
+	if err != nil {
+		return fmt.Errorf("check the mirror's address: %w", err)
+	}
+	if got != want {
+		return fmt.Errorf("mirror not updated: its config redirects %q to %q", want, got)
+	}
+
+	// Certificate checks, trusted certificates and proxies are all http.*
+	// settings. git never writes one itself, and the person's own are switched
+	// off, so any that is set was added to the mirror. Exit status 1 means
+	// there is none.
+	got, err = ask("config", "--name-only", "--get-regexp", `^http\.`)
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the mirror's http settings: %w", err)
+	}
+	return fmt.Errorf("mirror not updated: remove these settings from its config: %s", strings.Join(strings.Fields(got), ", "))
+}
+
+// updateMirror brings an existing mirror up to date with `git fetch` (plus
+// --prune when sync.prune is set) and records whether anything changed. It
+// refuses a mirror whose config redirects it (checkRemote).
 //
 // It compares a fingerprint of all refs before and after the update, and
 // counts the mirror as updated or unchanged in the run's statistics and in
@@ -180,12 +227,15 @@ func (e *Engine) updateMirror(ctx context.Context, repo domain.Repo) error {
 	// changed anything.
 	before := e.refsFingerprint(ctx, target)
 
-	_, err = e.runGit(
-		ctx,
-		repo,
-		e.gitEnv(askPass),
-		updateArgs(target, e.cfg.Sync.Prune)...,
-	)
+	err = e.checkRemote(ctx, repo)
+	if err == nil {
+		_, err = e.runGit(
+			ctx,
+			repo,
+			e.gitEnv(askPass),
+			updateArgs(target, e.remoteURL(repo), e.cfg.Sync.Prune)...,
+		)
+	}
 
 	if err != nil {
 

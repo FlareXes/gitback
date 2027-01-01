@@ -150,10 +150,10 @@ func TestUpdateArgs_pruneOnlyWhenAsked(t *testing.T) {
 		return false
 	}
 
-	if has(updateArgs("/m", false), "--prune") {
+	if has(updateArgs("/m", "u", false), "--prune") {
 		t.Error("--prune present although prune is off")
 	}
-	if !has(updateArgs("/m", true), "--prune") {
+	if !has(updateArgs("/m", "u", true), "--prune") {
 		t.Error("--prune missing although prune is on")
 	}
 }
