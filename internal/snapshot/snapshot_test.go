@@ -3,6 +3,7 @@ package snapshot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -488,9 +489,7 @@ func TestCreate_theUncompressedTarNeverTouchesTheDisk(t *testing.T) {
 	cfg, paths := snapshotFixture(t)
 
 	seen := filepath.Join(t.TempDir(), "seen")
-	t.Setenv("SNAPSHOT_DIR", cfg.Snapshot.OutputDirectory)
-	t.Setenv("SEEN", seen)
-	fakeZstd(t, `ls "$SNAPSHOT_DIR" > "$SEEN"`+"\ncat", "exit 0")
+	fakeZstd(t, fmt.Sprintf("ls '%s' > '%s'\ncat", cfg.Snapshot.OutputDirectory, seen), "exit 0")
 
 	if err := New(&cfg, paths, nil, nil).Create(context.Background(), false); err != nil {
 		t.Fatalf("Create() error = %v", err)
@@ -624,5 +623,38 @@ func TestCreate_removesLeftoversOfAKilledRun(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Errorf("%s was removed: %v", name, err)
 		}
+	}
+}
+
+// GNU tar takes extra options from TAR_OPTIONS, and one of them left a
+// repository out of a snapshot that still passed as verified.
+func TestCreate_ignoresTarOptions(t *testing.T) {
+
+	if _, ok := tools.Lookup("tar"); !ok {
+		t.Skip("tar not installed")
+	}
+
+	cfg, paths := snapshotFixture(t)
+	if err := os.MkdirAll(cfg.Mirrors().Live(domain.Repo{Kind: domain.KindRepository, Owner: "alice", Name: "app"}), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TAR_OPTIONS", "--exclude=app.git")
+	fakeZstd(t, "cat", "exit 0") // so the "archive" is the plain tar
+
+	if err := New(&cfg, paths, nil, nil).Create(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+
+	archives, _ := filepath.Glob(filepath.Join(cfg.Snapshot.OutputDirectory, "*.tar.zst"))
+	if len(archives) != 1 {
+		t.Fatalf("archives = %v, want one", archives)
+	}
+	data, err := os.ReadFile(archives[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "alice/app.git/") {
+		t.Error("TAR_OPTIONS left a mirror out of the snapshot")
 	}
 }

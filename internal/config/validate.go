@@ -146,6 +146,11 @@ func directoryIssue(key, path string) string {
 
 	case filepath.Clean(path) == string(filepath.Separator):
 		return key + " must not be the filesystem root"
+
+	case strings.HasPrefix(filepath.Base(path), "-"):
+		// tar is given the name relative to its parent, and would take it for
+		// an option.
+		return fmt.Sprintf("%s must not be a directory whose name starts with \"-\" (got %q)", key, path)
 	}
 
 	return ""
