@@ -226,6 +226,13 @@ zstd -dc 2026-09-05T14-32-10Z.tar.zst | tar -xf -     # extract
 git clone mirrors/repositories/<owner>/<repo>.git my-copy
 ```
 
+If the default branch was renamed on GitHub after the first backup (`master` to `main`, say), the clone opens the old branch: you see old files, or none if `prune = true`. Nothing is lost. Switch to the new branch:
+
+```bash
+git -C my-copy branch -r          # list the branches
+git -C my-copy checkout main
+```
+
 ## Troubleshooting
 
 Start with `gitback doctor`, then `gitback health`, then the log. Every warning and error line carries a `cause` and a `remediation`, so this works well:
