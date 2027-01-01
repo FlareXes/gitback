@@ -30,8 +30,9 @@ leave the details out of it.
 
 **Running git**
 - Every `git` command runs with your own git configuration switched off
-  (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` point at `/dev/null`; `GIT_CONFIG_*`,
-  `GIT_DIR`, `GIT_SSH*` and similar variables are removed). A global
+  (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `HOME` point at `/dev/null`).
+  Of your environment it gets only the proxy variables and `SSL_CERT_FILE`,
+  `SSL_CERT_DIR`, `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH`. A global
   credential helper never sees the token, and an `insteadOf` rule cannot send
   a clone somewhere else.
 - Only the `https` transport is allowed. Clone URLs must be exactly

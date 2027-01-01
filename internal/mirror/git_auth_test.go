@@ -38,12 +38,14 @@ func TestIsolatedGitEnv(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
 	t.Setenv("GIT_SSL_CAINFO", "/etc/corp-ca.pem")
 	t.Setenv("LC_ALL", "de_DE.UTF-8")
+	t.Setenv("GIT_SSL_NO_VERIFY", "1")
+	t.Setenv("GIT_TEMPLATE_DIR", "/evil")
 
 	e := newSyncEngine(t, "")
 	e.protocols = "https" // the production value
 	env := e.isolatedGitEnv()
 
-	for _, gone := range []string{"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_DIR", "GIT_EXEC_PATH", "GIT_SSH_COMMAND"} {
+	for _, gone := range []string{"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_DIR", "GIT_EXEC_PATH", "GIT_SSH_COMMAND", "GIT_SSL_NO_VERIFY", "GIT_TEMPLATE_DIR"} {
 		if _, n := envValue(env, gone); n != 0 {
 			t.Errorf("%s was inherited", gone)
 		}
