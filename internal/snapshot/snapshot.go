@@ -382,14 +382,18 @@ func (e *Engine) tarArgs() ([]string, error) {
 
 	// -cf - is "create, write the archive to stdout". -C changes directory
 	// for the names that follow it; the state file below needs its own.
-	args := []string{"-cf", "-", "-C", parent}
+	// -h stores what a symlink points to. Without it, a mirror moved to
+	// another disk and linked from here would be stored as a bare link.
+	args := []string{"-chf", "-", "-C", parent}
 
 	for _, dir := range []string{
 		e.cfg.Mirrors().KindDir(domain.KindRepository),
 		e.cfg.Mirrors().KindDir(domain.KindGist),
 	} {
 
-		_, err := os.Stat(dir)
+		// Lstat, so that a broken symlink (its disk is not mounted) is not
+		// taken for a missing directory. tar then fails on it.
+		_, err := os.Lstat(dir)
 
 		// Normal: no gists yet, or gist backup is off. Naming a missing
 		// directory would make tar fail.

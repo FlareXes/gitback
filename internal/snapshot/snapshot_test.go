@@ -658,3 +658,75 @@ func TestCreate_ignoresTarOptions(t *testing.T) {
 		t.Error("TAR_OPTIONS left a mirror out of the snapshot")
 	}
 }
+
+// Mirrors can be moved to another disk and linked from the mirror root. The
+// snapshot must hold their files, not the link, and there must be no snapshot
+// at all when that disk is not there.
+func TestCreate_followsSymlinks(t *testing.T) {
+
+	for _, tool := range []string{"tar", "zstd"} {
+		if _, ok := tools.Lookup(tool); !ok {
+			t.Skip(tool + " not installed")
+		}
+	}
+
+	for _, linked := range []string{"repositories", "repositories/acme", "repositories/acme/api.git"} {
+		t.Run(linked, func(t *testing.T) {
+
+			cfg, paths := snapshotFixture(t)
+
+			// Something else to store, so the missing disk is the only reason
+			// to fail.
+			for _, mirror := range []string{"repositories/acme/api.git", "gists/abc123.git"} {
+				dir := filepath.Join(cfg.Storage.MirrorRoot, mirror)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			link := filepath.Join(cfg.Storage.MirrorRoot, linked)
+			moved := filepath.Join(t.TempDir(), "moved")
+			if err := os.Rename(link, moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(moved, link); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := New(&cfg, paths, nil, nil).Create(t.Context(), false); err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			archives, _ := filepath.Glob(filepath.Join(cfg.Snapshot.OutputDirectory, "*.tar.zst"))
+			if len(archives) != 1 {
+				t.Fatalf("expected one archive, got %v", archives)
+			}
+			out, err := exec.Command("sh", "-c", `zstd -dc "$1" | tar -tf -`, "sh", archives[0]).Output()
+			if err != nil {
+				t.Fatalf("unpack: %v", err)
+			}
+			if !strings.Contains(string(out), "repositories/acme/api.git/HEAD") {
+				t.Errorf("archive does not hold the mirror:\n%s", out)
+			}
+
+			// The disk is gone.
+			for _, file := range []string{archives[0], archives[0] + ".sha256"} {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.RemoveAll(moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := New(&cfg, paths, nil, nil).Create(t.Context(), false); err == nil {
+				t.Error("Create() succeeded without the linked mirrors")
+			}
+			if archives, _ := filepath.Glob(filepath.Join(cfg.Snapshot.OutputDirectory, "*.tar.zst*")); len(archives) != 0 {
+				t.Errorf("a snapshot was left behind: %v", archives)
+			}
+		})
+	}
+}
