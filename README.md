@@ -91,6 +91,9 @@ Each step is also a command of its own. One failed repository never stops the ot
 | `gitback health` | Report on mirrors, snapshots, disk space and warnings. `--json` for machines. |
 | `gitback config example` | Print the annotated reference configuration. |
 
+> [!IMPORTANT]
+> For real backups, always use `gitback run`. The separate commands are for testing and repairs, and each one trusts what the last one left behind. `gitback sync` does not know about repositories created since the last `discover`. `gitback snapshot` stores the mirrors as they are, however old, and then deletes the oldest snapshots beyond `keep_last`, so outdated snapshots can push out good ones.
+
 ### Exit status
 
 | Status | Meaning |
