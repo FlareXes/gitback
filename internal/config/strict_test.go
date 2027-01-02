@@ -52,6 +52,62 @@ func TestLoad_unknownSettingsAreRejected(t *testing.T) {
 	}
 }
 
+// A value of the wrong type must be an error, not converted to something near
+// it: keep_last = true would keep one snapshot and delete the rest.
+func TestLoad_wrongTypesAreRejected(t *testing.T) {
+
+	// Every setting, each with values of the other types.
+	settings := map[string]struct {
+		wrong []string
+		want  string
+	}{
+		"whole number": {[]string{`true`, `2.9`, `2.0`, `"5"`, `""`, `[3]`, `2026-01-01`, `nan`}, "must be a whole number"},
+		"switch":       {[]string{`1`, `0`, `0.5`, `"true"`, `""`, `[true]`}, "must be true or false"},
+		"text":         {[]string{`5`, `true`, `1.5`, `["/a"]`}, "must be text"},
+		"list":         {[]string{`"owner"`, `5`, `true`}, "must be a list"},
+	}
+
+	kinds := map[reflect.Kind]string{
+		reflect.Int: "whole number", reflect.Bool: "switch", reflect.String: "text", reflect.Slice: "list",
+	}
+
+	tables := reflect.TypeOf(Config{})
+	for i := range tables.NumField() {
+		table := tables.Field(i)
+		for j := range table.Type.NumField() {
+			field := table.Type.Field(j)
+			key := field.Tag.Get("mapstructure")
+
+			setting, ok := settings[kinds[field.Type.Kind()]]
+			if !ok {
+				t.Fatalf("%s is a %s; checkType does not check those", key, field.Type)
+			}
+			for _, value := range setting.wrong {
+				text := "[" + strings.ToLower(table.Name) + "]\n" + key + " = " + value + "\n"
+				_, err := loadText(t, text)
+				if err == nil || !strings.Contains(err.Error(), key+"' "+setting.want) {
+					t.Errorf("%q: err = %v, want it to say %q", text, err, setting.want)
+				}
+			}
+		}
+	}
+
+	// Inside a list too.
+	if _, err := loadText(t, "[github]\naffiliation = [1]\n"); err == nil {
+		t.Error("a number in the affiliation list was accepted")
+	}
+}
+
+// 300 once became 44, because the setting was kept in a single byte.
+func TestLoad_freeDiskPercentOutOfRangeIsRejected(t *testing.T) {
+	for _, value := range []string{"-1", "101", "256", "300"} {
+		_, err := loadText(t, "[health]\nminimum_free_disk_percent = "+value+"\n")
+		if err == nil || !strings.Contains(err.Error(), "must be between 0 and 100") {
+			t.Errorf("%s: err = %v", value, err)
+		}
+	}
+}
+
 // What `gitback init` writes must load under the strict rules.
 func TestWrite_outputLoadsStrictly(t *testing.T) {
 	paths := store.NewWithRoot(t.TempDir())

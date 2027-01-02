@@ -24,6 +24,9 @@ leave the details out of it.
   helper script in the state directory reads it from the environment of the
   `git` process. It is removed when git is done, and any left by a killed run
   are removed at the next sync.
+- The helper gives the token to `https://github.com` and
+  `https://gist.github.com` only. Any other server or proxy that asks for a
+  password gets an empty one.
 - Typing the token at the prompt does not echo it.
 - Fine-grained, read-only tokens are recommended. GitBack never writes to
   GitHub.
@@ -39,6 +42,10 @@ leave the details out of it.
   its own `config`. If that file redirects the address, or holds any `http.*`
   setting (proxies and certificates), the mirror is not updated. Hooks inside a
   mirror never run.
+- Before a mirror is checked or updated, GitBack asks git which repository it is
+  using. If a mirror is damaged and git would use a repository in a folder above
+  it, such as your home directory, the mirror is replaced and that repository is
+  left alone.
 - Only the `https` transport is allowed. Clone URLs must be exactly
   `https://github.com/<owner>/<name>.git` or `https://gist.github.com/<id>.git`,
   and owner and name are restricted to characters that cannot climb out of the
@@ -57,7 +64,8 @@ leave the details out of it.
 - Snapshots are mode `0600`, tested with `zstd -t` before they count, and a
   partial snapshot never deletes older ones.
 - The run lock lives in the owner-only state directory, not in `/tmp`.
-- `config.toml` is read strictly: an unknown setting is an error.
+- `config.toml` is read strictly: an unknown setting, or a value of the wrong
+  type, is an error.
 - Exit status `2` tells a scheduler that a run was degraded without being
   broken.
 

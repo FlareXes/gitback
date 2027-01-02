@@ -55,7 +55,7 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 
 	for _, dir := range []string{
 		paths.StateDir, paths.LogDir,
-		cfg.Storage.MirrorRoot, cfg.Snapshot.OutputDirectory,
+		cfg.Mirrors().Live(testRepo), cfg.Snapshot.OutputDirectory,
 	} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -92,6 +92,10 @@ func TestCreate_failedSnapshotLeavesNothingBehind(t *testing.T) {
 		t.Errorf("failed snapshot left files behind: %v", names)
 	}
 }
+
+// testRepo is the repository the tests keep a mirror of: without any mirror,
+// Create refuses.
+var testRepo = domain.Repo{Kind: domain.KindRepository, Owner: "acme", Name: "api"}
 
 // A snapshot contains exactly the mirrors and the mirror state. Other
 // things that live under mirror_root (quarantined copies, the ownership
@@ -198,7 +202,7 @@ func TestCreate_failedGistMakesSnapshotPartial(t *testing.T) {
 
 	for _, dir := range []string{
 		paths.StateDir, paths.LogDir,
-		cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory,
+		cfg.Mirrors().Live(testRepo), cfg.Snapshot.OutputDirectory,
 	} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -258,7 +262,7 @@ func TestCreate_snapshotFilesAreOwnerOnly(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().Live(testRepo), cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -303,7 +307,7 @@ func TestCreate_archiveFailingItsTestIsRejected(t *testing.T) {
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
 	cfg.Snapshot.KeepLast = 1
-	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().Live(testRepo), cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -341,7 +345,7 @@ func TestCreate_logsSizeIntegrityTestAndDigest(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().Live(testRepo), cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -415,7 +419,7 @@ func TestCreate_reportsItsStage(t *testing.T) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().Live(testRepo), cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -465,7 +469,7 @@ func snapshotFixture(t *testing.T) (config.Config, store.Paths) {
 
 	paths := store.NewWithRoot(t.TempDir())
 	cfg := config.Default(paths)
-	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().KindDir(domain.KindRepository), cfg.Snapshot.OutputDirectory} {
+	for _, dir := range []string{paths.StateDir, paths.LogDir, cfg.Mirrors().Live(testRepo), cfg.Snapshot.OutputDirectory} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -656,5 +660,122 @@ func TestCreate_ignoresTarOptions(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "alice/app.git/") {
 		t.Error("TAR_OPTIONS left a mirror out of the snapshot")
+	}
+}
+
+// Mirrors can be moved to another disk and linked from the mirror root. The
+// snapshot must hold their files, not the link, and there must be no snapshot
+// at all when that disk is not there.
+func TestCreate_followsSymlinks(t *testing.T) {
+
+	for _, tool := range []string{"tar", "zstd"} {
+		if _, ok := tools.Lookup(tool); !ok {
+			t.Skip(tool + " not installed")
+		}
+	}
+
+	for _, linked := range []string{"repositories", "repositories/acme", "repositories/acme/api.git"} {
+		t.Run(linked, func(t *testing.T) {
+
+			cfg, paths := snapshotFixture(t)
+
+			// Something else to store, so the missing disk is the only reason
+			// to fail.
+			for _, mirror := range []string{"repositories/acme/api.git", "gists/abc123.git"} {
+				dir := filepath.Join(cfg.Storage.MirrorRoot, mirror)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			link := filepath.Join(cfg.Storage.MirrorRoot, linked)
+			moved := filepath.Join(t.TempDir(), "moved")
+			if err := os.Rename(link, moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(moved, link); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := New(&cfg, paths, nil, nil).Create(t.Context(), false); err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+
+			archives, _ := filepath.Glob(filepath.Join(cfg.Snapshot.OutputDirectory, "*.tar.zst"))
+			if len(archives) != 1 {
+				t.Fatalf("expected one archive, got %v", archives)
+			}
+			out, err := exec.Command("sh", "-c", `zstd -dc "$1" | tar -tf -`, "sh", archives[0]).Output()
+			if err != nil {
+				t.Fatalf("unpack: %v", err)
+			}
+			if !strings.Contains(string(out), "repositories/acme/api.git/HEAD") {
+				t.Errorf("archive does not hold the mirror:\n%s", out)
+			}
+
+			// The disk is gone.
+			for _, file := range []string{archives[0], archives[0] + ".sha256"} {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.RemoveAll(moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := New(&cfg, paths, nil, nil).Create(t.Context(), false); err == nil {
+				t.Error("Create() succeeded without the linked mirrors")
+			}
+			if archives, _ := filepath.Glob(filepath.Join(cfg.Snapshot.OutputDirectory, "*.tar.zst*")); len(archives) != 0 {
+				t.Errorf("a snapshot was left behind: %v", archives)
+			}
+		})
+	}
+}
+
+// With a new or wrong mirror root there is nothing to store. An empty snapshot
+// must not be made, because retention would then delete the good ones.
+func TestCreate_withoutMirrorsIsRefused(t *testing.T) {
+
+	for _, tool := range []string{"tar", "zstd"} {
+		if _, ok := tools.Lookup(tool); !ok {
+			t.Skip(tool + " not installed")
+		}
+	}
+
+	cfg, paths := snapshotFixture(t)
+	cfg.Snapshot.KeepLast = 1
+
+	// The folders can be there without a mirror in them, and what a killed
+	// clone leaves is not a mirror.
+	mirror := cfg.Mirrors().Live(testRepo)
+	if err := os.Rename(mirror, mirror+".tmp"); err != nil {
+		t.Fatal(err)
+	}
+
+	good := filepath.Join(cfg.Snapshot.OutputDirectory, "2020-01-01T00-00-00Z.tar.zst")
+	if err := os.WriteFile(good, []byte("good"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, force := range []bool{false, true} {
+		err := New(&cfg, paths, nil, nil).Create(t.Context(), force)
+		if err == nil || !strings.Contains(err.Error(), "no mirrors to snapshot") {
+			t.Errorf("Create(force=%v) = %v, want a refusal", force, err)
+		}
+	}
+	if archives, _ := filepath.Glob(filepath.Join(cfg.Snapshot.OutputDirectory, "*")); len(archives) != 1 || archives[0] != good {
+		t.Errorf("snapshots on disk = %v, want only the good one", archives)
+	}
+
+	// Gists alone are enough.
+	gist := domain.Repo{Kind: domain.KindGist, Name: "abc123"}
+	if err := os.MkdirAll(cfg.Mirrors().Live(gist), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(&cfg, paths, nil, nil).Create(t.Context(), false); err != nil {
+		t.Errorf("Create() with a gist = %v", err)
 	}
 }

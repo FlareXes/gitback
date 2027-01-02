@@ -27,13 +27,17 @@ func (e *Engine) createAskPassScript() (string, error) {
 	// git runs this script whenever it needs a credential, passing the
 	// prompt as $1. The username is a placeholder: GitHub accepts any
 	// non-empty name when the password is a token.
+	//
+	// The token is for GitHub only. git also asks here for the password of a
+	// proxy whose address has a user name and no password. Any other prompt
+	// gets an empty answer.
 	content := `#!/bin/sh
 
 case "$1" in
 *Username*)
 	echo "oauth2"
 	;;
-*Password*)
+"Password for 'https://oauth2@github.com': " | "Password for 'https://oauth2@gist.github.com': ")
 	echo "$GITBACK_TOKEN"
 	;;
 esac

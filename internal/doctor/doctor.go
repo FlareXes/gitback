@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/flarexes/gitback/internal/config"
@@ -76,12 +77,18 @@ func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 
 	if err != nil {
 
+		// init is for a missing file. It does not repair one that is there.
+		recommendation := `Run "gitback init"`
+		if _, statErr := os.Stat(paths.ConfigFile); statErr == nil {
+			recommendation = `Correct the file. "gitback config example" shows every setting.`
+		}
+
 		report.AddCheck(
 			Check{
 				Name:           "config validity",
 				Success:        false,
 				Message:        err.Error(),
-				Recommendation: `Run "gitback init"`,
+				Recommendation: recommendation,
 			},
 		)
 
@@ -307,9 +314,9 @@ func checkWritableFile(name string, path string) Check {
 	return check
 }
 
-// checkDirectory passes when path exists and is a directory. A path that
-// exists as a file gets its own message, since the usual advice, to create the
-// directory, would not work.
+// checkDirectory passes when path is a directory GitBack can write to. It only
+// asks the system, and writes nothing. A path that exists as a file gets its
+// own message, since the usual advice, to create the directory, would not work.
 func checkDirectory(name, path string) Check {
 
 	info, err := os.Stat(path)
@@ -335,6 +342,16 @@ func checkDirectory(name, path string) Check {
 				"Replace it with a directory: %s",
 				path,
 			),
+		}
+	}
+
+	// Creating a file in a directory takes write (2) and search (1) permission.
+	if err := syscall.Access(path, 2|1); err != nil {
+		return Check{
+			Name:           name,
+			Success:        false,
+			Message:        fmt.Sprintf("cannot write to %s: %v", path, err),
+			Recommendation: "Check the owner and permissions of the directory, and that its disk is not mounted read-only.",
 		}
 	}
 

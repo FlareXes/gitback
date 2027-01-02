@@ -127,7 +127,7 @@ type DiskHealth struct {
 	// a limit of 10.
 	Free        uint64 `json:"free"`
 	Total       uint64 `json:"total"`
-	FreePercent uint8  `json:"free_percent"`
+	FreePercent int    `json:"free_percent"`
 
 	// Device identifies the filesystem so populateDisk can report each one
 	// once. It means nothing to a reader, so it stays out of the JSON.

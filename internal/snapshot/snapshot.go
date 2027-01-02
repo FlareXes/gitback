@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,7 +53,8 @@ func New(cfg *config.Config, paths store.Paths, logger *logging.Logger, progress
 // steps, and stops at the first that fails:
 //
 //  1. Check that tar and zstd are installed.
-//  2. Check that the last sync left no failed mirror (verifyMirrors).
+//  2. Check that the last sync left no failed mirror (verifyMirrors), and
+//     that there are mirrors at all (hasMirrors).
 //  3. Choose the file name from the current time, and refuse if it exists.
 //  4. Stream tar into zstd to write <name>.tmp (writeArchive).
 //  5. Test it with `zstd -t`.
@@ -113,6 +115,16 @@ func (e *Engine) Create(ctx context.Context, force bool) error {
 		if errors.As(err, &u) {
 			unhealthy = u.count
 		}
+	}
+
+	// --force does not override this: there is nothing to store.
+	if !e.hasMirrors() {
+		return fmt.Errorf(`no mirrors to snapshot in %s
+
+Check storage.mirror_root in config.toml, and that its disk is mounted.
+
+If nothing has been synced yet, run:
+  gitback run`, e.cfg.Storage.MirrorRoot)
 	}
 
 	archiveFile := filepath.Join(e.cfg.Snapshot.OutputDirectory, domain.SnapshotName(e.now(), partial))
@@ -288,6 +300,19 @@ func (e *Engine) verifyDependencies() error {
 	return nil
 }
 
+// hasMirrors reports whether there is at least one mirror on disk. An empty
+// snapshot is a valid archive, so it would pass its test and then push the
+// good ones out.
+func (e *Engine) hasMirrors() bool {
+
+	root := os.DirFS(e.cfg.Storage.MirrorRoot)
+
+	repositories, _ := fs.Glob(root, domain.KindRepository.DirName()+"/*/*.git")
+	gists, _ := fs.Glob(root, domain.KindGist.DirName()+"/*.git")
+
+	return len(repositories)+len(gists) > 0
+}
+
 // verifyMirrors decides whether the mirrors are fit to snapshot. It reads the
 // result of the last sync from mirrors.json and returns an *unhealthyMirrors
 // error, listing the failed repositories and gists and what to run next, if
@@ -382,14 +407,18 @@ func (e *Engine) tarArgs() ([]string, error) {
 
 	// -cf - is "create, write the archive to stdout". -C changes directory
 	// for the names that follow it; the state file below needs its own.
-	args := []string{"-cf", "-", "-C", parent}
+	// -h stores what a symlink points to. Without it, a mirror moved to
+	// another disk and linked from here would be stored as a bare link.
+	args := []string{"-chf", "-", "-C", parent}
 
 	for _, dir := range []string{
 		e.cfg.Mirrors().KindDir(domain.KindRepository),
 		e.cfg.Mirrors().KindDir(domain.KindGist),
 	} {
 
-		_, err := os.Stat(dir)
+		// Lstat, so that a broken symlink (its disk is not mounted) is not
+		// taken for a missing directory. tar then fails on it.
+		_, err := os.Lstat(dir)
 
 		// Normal: no gists yet, or gist backup is off. Naming a missing
 		// directory would make tar fail.

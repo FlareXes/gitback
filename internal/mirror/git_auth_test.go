@@ -146,9 +146,9 @@ func TestCreateAskPassScript_failureLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-// The script answers git's two prompts, with the token taken from the
-// environment and not written into the file.
-func TestCreateAskPassScript_answersPromptsWithoutHoldingTheToken(t *testing.T) {
+// The script gives the token to GitHub and to nobody else. git itself asks the
+// questions here, so a git that words them differently fails this test.
+func TestCreateAskPassScript_answersOnlyGitHub(t *testing.T) {
 
 	e := newSyncEngine(t, "")
 	e.token = "ghp_secret"
@@ -167,18 +167,26 @@ func TestCreateAskPassScript_answersPromptsWithoutHoldingTheToken(t *testing.T) 
 		t.Error("the token is written into the script")
 	}
 
-	for prompt, want := range map[string]string{
-		"Username for 'https://github.com': ": "oauth2",
-		"Password for 'https://github.com': ": "ghp_secret",
+	for _, tt := range []struct {
+		request string
+		token   bool
+	}{
+		{"protocol=https\nhost=github.com\n", true},
+		{"protocol=https\nhost=gist.github.com\n", true},
+		{"protocol=http\nhost=github.com\n", false},
+		{"protocol=https\nhost=github.com.example.com\n", false},
+		{"protocol=https\nhost=example.com\n", false},
+		{"protocol=http\nhost=proxy.example.com:3128\nusername=alice\n", false}, // a proxy
 	} {
-		cmd := exec.Command(name, prompt)
+		cmd := exec.Command("git", "credential", "fill")
 		cmd.Env = e.gitEnv(name)
-		out, err := cmd.Output()
+		cmd.Stdin = strings.NewReader(tt.request + "\n")
+		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("running the script for %q: %v", prompt, err)
+			t.Fatalf("git credential fill for %q: %v: %s", tt.request, err, out)
 		}
-		if got := strings.TrimSpace(string(out)); got != want {
-			t.Errorf("answer to %q = %q, want %q", prompt, got, want)
+		if got := strings.Contains(string(out), "password=ghp_secret\n"); got != tt.token {
+			t.Errorf("for %q: got the token = %v, want %v\n%s", tt.request, got, tt.token, out)
 		}
 	}
 }
@@ -276,6 +284,76 @@ func TestUpdateMirror_onlyFromItsOwnRepository(t *testing.T) {
 			}
 			if _, err := os.Stat(hookRan); err == nil {
 				t.Error("the hook ran")
+			}
+		})
+	}
+}
+
+// The mirrors can sit inside a repository of the person's own, such as a home
+// directory kept in git. A damaged mirror must be replaced, and must not make
+// git work on that repository instead.
+func TestRefreshMirror_neverTouchesAParentRepository(t *testing.T) {
+
+	git := func(t *testing.T, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+
+	tests := []struct {
+		name    string
+		root    string // the mirror root, in the parent repository
+		symlink bool   // the mirror is a symlink to a folder in the parent
+	}{
+		{"a plain path", "mirrors", false},
+		{"a colon in the path", "mir:rors", false},
+		{"the mirror is a symlink", "mirrors", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+
+			parent := t.TempDir()
+			e := newSyncEngine(t, makeRemote(t))
+			e.cfg.Sync.Prune = true
+			e.cfg.Storage.MirrorRoot = filepath.Join(parent, tt.root)
+
+			if err := e.refreshMirror(t.Context(), testRepo); err != nil {
+				t.Fatal(err)
+			}
+			mirror := e.mirrorPath(testRepo)
+			if tt.symlink {
+				moved := filepath.Join(parent, "moved.git")
+				if err := os.Rename(mirror, moved); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(moved, mirror); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// What a power cut can leave behind: git no longer sees a
+			// repository there.
+			if err := os.WriteFile(filepath.Join(mirror, "HEAD"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			git(t, "init", "-b", "mine", parent)
+			git(t, "-C", parent, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+				"commit", "--allow-empty", "-m", "my work")
+			before := git(t, "-C", parent, "for-each-ref")
+
+			if err := e.refreshMirror(t.Context(), testRepo); err != nil {
+				t.Errorf("the damaged mirror was not replaced: %v", err)
+			}
+			if after := git(t, "-C", parent, "for-each-ref"); after != before {
+				t.Errorf("the parent repository was changed:\nbefore: %safter:  %s", before, after)
+			}
+			if dir := strings.TrimSpace(git(t, "-C", mirror, "rev-parse", "--git-dir")); dir != "." {
+				t.Errorf("the mirror is not a repository; git uses %s", dir)
 			}
 		})
 	}
