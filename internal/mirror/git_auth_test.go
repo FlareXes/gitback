@@ -146,9 +146,9 @@ func TestCreateAskPassScript_failureLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-// The script answers git's two prompts, with the token taken from the
-// environment and not written into the file.
-func TestCreateAskPassScript_answersPromptsWithoutHoldingTheToken(t *testing.T) {
+// The script gives the token to GitHub and to nobody else. git itself asks the
+// questions here, so a git that words them differently fails this test.
+func TestCreateAskPassScript_answersOnlyGitHub(t *testing.T) {
 
 	e := newSyncEngine(t, "")
 	e.token = "ghp_secret"
@@ -167,18 +167,26 @@ func TestCreateAskPassScript_answersPromptsWithoutHoldingTheToken(t *testing.T) 
 		t.Error("the token is written into the script")
 	}
 
-	for prompt, want := range map[string]string{
-		"Username for 'https://github.com': ": "oauth2",
-		"Password for 'https://github.com': ": "ghp_secret",
+	for _, tt := range []struct {
+		request string
+		token   bool
+	}{
+		{"protocol=https\nhost=github.com\n", true},
+		{"protocol=https\nhost=gist.github.com\n", true},
+		{"protocol=http\nhost=github.com\n", false},
+		{"protocol=https\nhost=github.com.example.com\n", false},
+		{"protocol=https\nhost=example.com\n", false},
+		{"protocol=http\nhost=proxy.example.com:3128\nusername=alice\n", false}, // a proxy
 	} {
-		cmd := exec.Command(name, prompt)
+		cmd := exec.Command("git", "credential", "fill")
 		cmd.Env = e.gitEnv(name)
-		out, err := cmd.Output()
+		cmd.Stdin = strings.NewReader(tt.request + "\n")
+		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("running the script for %q: %v", prompt, err)
+			t.Fatalf("git credential fill for %q: %v: %s", tt.request, err, out)
 		}
-		if got := strings.TrimSpace(string(out)); got != want {
-			t.Errorf("answer to %q = %q, want %q", prompt, got, want)
+		if got := strings.Contains(string(out), "password=ghp_secret\n"); got != tt.token {
+			t.Errorf("for %q: got the token = %v, want %v\n%s", tt.request, got, tt.token, out)
 		}
 	}
 }

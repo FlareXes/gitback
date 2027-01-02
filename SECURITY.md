@@ -24,6 +24,9 @@ leave the details out of it.
   helper script in the state directory reads it from the environment of the
   `git` process. It is removed when git is done, and any left by a killed run
   are removed at the next sync.
+- The helper gives the token to `https://github.com` and
+  `https://gist.github.com` only. Any other server or proxy that asks for a
+  password gets an empty one.
 - Typing the token at the prompt does not echo it.
 - Fine-grained, read-only tokens are recommended. GitBack never writes to
   GitHub.
