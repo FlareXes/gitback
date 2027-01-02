@@ -76,12 +76,18 @@ func Generate(paths store.Paths, logger *logging.Logger) (*Report, error) {
 
 	if err != nil {
 
+		// init is for a missing file. It does not repair one that is there.
+		recommendation := `Run "gitback init"`
+		if _, statErr := os.Stat(paths.ConfigFile); statErr == nil {
+			recommendation = `Correct the file. "gitback config example" shows every setting.`
+		}
+
 		report.AddCheck(
 			Check{
 				Name:           "config validity",
 				Success:        false,
 				Message:        err.Error(),
-				Recommendation: `Run "gitback init"`,
+				Recommendation: recommendation,
 			},
 		)
 
