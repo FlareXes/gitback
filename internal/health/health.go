@@ -701,7 +701,7 @@ func diskUsage(path string) (*DiskHealth, error) {
 		Path:        path,
 		Free:        free,
 		Total:       total,
-		FreePercent: uint8((free * 100) / total),
+		FreePercent: int((free * 100) / total),
 		// The first word of the filesystem ID. Two paths on the same
 		// filesystem share it, which is all populateDisk needs.
 		Device: uint64(stat.Fsid.X__val[0]),

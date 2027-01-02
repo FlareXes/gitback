@@ -64,7 +64,8 @@ leave the details out of it.
 - Snapshots are mode `0600`, tested with `zstd -t` before they count, and a
   partial snapshot never deletes older ones.
 - The run lock lives in the owner-only state directory, not in `/tmp`.
-- `config.toml` is read strictly: an unknown setting is an error.
+- `config.toml` is read strictly: an unknown setting, or a value of the wrong
+  type, is an error.
 - Exit status `2` tells a scheduler that a run was degraded without being
   broken.
 

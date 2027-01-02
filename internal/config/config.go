@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/flarexes/gitback/internal/logging"
@@ -98,7 +99,7 @@ type HealthConfig struct {
 	// filesystem, that health accepts on a disk GitBack writes to. Under it
 	// the report is critical. The free percentage is rounded down before
 	// the comparison. 0 never triggers.
-	MinimumFreeDiskPercent uint8 `mapstructure:"minimum_free_disk_percent"`
+	MinimumFreeDiskPercent int `mapstructure:"minimum_free_disk_percent"`
 
 	// MaxSyncAgeHours is how long ago the last sync may have finished before
 	// `gitback health` warns. 0 turns the check off.
@@ -255,14 +256,33 @@ func ReadConfig(paths store.Paths, cfg *Config) error {
 	// A typo such as `retry_atempts`, or `prune = true` under the wrong table,
 	// would otherwise leave the default in force while the file reads as if
 	// the setting were on, and a backup tool must not fail quietly like that.
-	if err := v.UnmarshalExact(cfg); err != nil {
+	if err := v.UnmarshalExact(cfg, viper.DecodeHook(checkType)); err != nil {
 		return fmt.Errorf(
-			"%s has settings GitBack does not recognise; check spelling and which [table] each setting is under: %w",
+			"%s has settings GitBack does not recognise, or values of the wrong type; check spelling and which [table] each setting is under: %w",
 			paths.ConfigFile, err,
 		)
 	}
 
 	return nil
+}
+
+// checkType refuses a value that is not written in the type its setting has.
+// Without it the library converts: `keep_last = true` becomes 1 and 2.9
+// becomes 2, and retention then deletes snapshots nobody asked it to.
+func checkType(from, to reflect.Kind, value any) (any, error) {
+
+	switch {
+	case to == reflect.Int && from != reflect.Int64: // TOML's whole numbers
+		return nil, fmt.Errorf("must be a whole number without quotes, not %#v", value)
+	case to == reflect.Bool && from != reflect.Bool:
+		return nil, fmt.Errorf("must be true or false without quotes, not %#v", value)
+	case to == reflect.String && from != reflect.String:
+		return nil, fmt.Errorf("must be text in quotes, not %#v", value)
+	case to == reflect.Slice && from != reflect.Slice:
+		return nil, fmt.Errorf("must be a list in square brackets, not %#v", value)
+	}
+
+	return value, nil
 }
 
 // ReadToken returns the GitHub token and logs which source it came from, as
