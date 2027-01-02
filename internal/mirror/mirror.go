@@ -312,6 +312,24 @@ func (e *Engine) refsFingerprint(ctx context.Context, target string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// checkNotParent returns ErrMirrorCorrupt if git does not see a repository at
+// target and uses one in a folder above it instead, such as a home directory
+// kept in git. Everything after this would check and change that one.
+//
+// "." is git's answer when target itself is the repository. If git gives no
+// answer it found no other repository either, and fsck says what is wrong.
+func (e *Engine) checkNotParent(ctx context.Context, target string) error {
+
+	cmd := exec.CommandContext(ctx, tools.Path("git"), "-C", target, "rev-parse", "--git-dir")
+	cmd.Env = e.isolatedGitEnv()
+
+	output, err := cmd.Output()
+	if used := strings.TrimSpace(string(output)); err == nil && used != "." {
+		return fmt.Errorf("%w: not a git repository (git found %s instead)", ErrMirrorCorrupt, used)
+	}
+	return nil
+}
+
 // refreshMirror brings the live mirror of repo up to date. It chooses the
 // action from the state on disk:
 //
@@ -340,13 +358,18 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 
 	// Check the existing mirror before updating it, since fetching into a
 	// damaged repository can only make things worse.
-	if err := e.fsckIfDue(ctx, repo); err != nil {
+	err := e.checkNotParent(ctx, target)
+	if err == nil {
+		err = e.fsckIfDue(ctx, repo)
+	}
+	if err != nil {
 
 		if errors.Is(err, ErrMirrorCorrupt) {
 
 			e.logger.Emit(
 				logging.Events.Mirror.CorruptionDetected,
 				logging.WithRepo(repo),
+				logging.WithError(err),
 				logging.WithCause(domain.CauseCorruption),
 			)
 
@@ -398,7 +421,7 @@ func (e *Engine) refreshMirror(ctx context.Context, repo domain.Repo) error {
 		return err
 	}
 
-	err := e.updateMirror(ctx, repo)
+	err = e.updateMirror(ctx, repo)
 
 	// A failed update makes the mirror suspect, so drop its "passed fsck"
 	// record and the next sync checks it again. An interruption says nothing

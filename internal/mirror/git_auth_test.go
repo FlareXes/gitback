@@ -280,3 +280,73 @@ func TestUpdateMirror_onlyFromItsOwnRepository(t *testing.T) {
 		})
 	}
 }
+
+// The mirrors can sit inside a repository of the person's own, such as a home
+// directory kept in git. A damaged mirror must be replaced, and must not make
+// git work on that repository instead.
+func TestRefreshMirror_neverTouchesAParentRepository(t *testing.T) {
+
+	git := func(t *testing.T, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+
+	tests := []struct {
+		name    string
+		root    string // the mirror root, in the parent repository
+		symlink bool   // the mirror is a symlink to a folder in the parent
+	}{
+		{"a plain path", "mirrors", false},
+		{"a colon in the path", "mir:rors", false},
+		{"the mirror is a symlink", "mirrors", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+
+			parent := t.TempDir()
+			e := newSyncEngine(t, makeRemote(t))
+			e.cfg.Sync.Prune = true
+			e.cfg.Storage.MirrorRoot = filepath.Join(parent, tt.root)
+
+			if err := e.refreshMirror(t.Context(), testRepo); err != nil {
+				t.Fatal(err)
+			}
+			mirror := e.mirrorPath(testRepo)
+			if tt.symlink {
+				moved := filepath.Join(parent, "moved.git")
+				if err := os.Rename(mirror, moved); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(moved, mirror); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// What a power cut can leave behind: git no longer sees a
+			// repository there.
+			if err := os.WriteFile(filepath.Join(mirror, "HEAD"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			git(t, "init", "-b", "mine", parent)
+			git(t, "-C", parent, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+				"commit", "--allow-empty", "-m", "my work")
+			before := git(t, "-C", parent, "for-each-ref")
+
+			if err := e.refreshMirror(t.Context(), testRepo); err != nil {
+				t.Errorf("the damaged mirror was not replaced: %v", err)
+			}
+			if after := git(t, "-C", parent, "for-each-ref"); after != before {
+				t.Errorf("the parent repository was changed:\nbefore: %safter:  %s", before, after)
+			}
+			if dir := strings.TrimSpace(git(t, "-C", mirror, "rev-parse", "--git-dir")); dir != "." {
+				t.Errorf("the mirror is not a repository; git uses %s", dir)
+			}
+		})
+	}
+}

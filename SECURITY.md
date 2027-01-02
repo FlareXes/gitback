@@ -39,6 +39,10 @@ leave the details out of it.
   its own `config`. If that file redirects the address, or holds any `http.*`
   setting (proxies and certificates), the mirror is not updated. Hooks inside a
   mirror never run.
+- Before a mirror is checked or updated, GitBack asks git which repository it is
+  using. If a mirror is damaged and git would use a repository in a folder above
+  it, such as your home directory, the mirror is replaced and that repository is
+  left alone.
 - Only the `https` transport is allowed. Clone URLs must be exactly
   `https://github.com/<owner>/<name>.git` or `https://gist.github.com/<id>.git`,
   and owner and name are restricted to characters that cannot climb out of the
